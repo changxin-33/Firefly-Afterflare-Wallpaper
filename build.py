@@ -98,7 +98,7 @@ def main():
         version = ET.parse(APP / "AndroidManifest.xml").getroot().attrib[
             "{http://schemas.android.com/apk/res/android}versionName"]
         suffix = "" if args.keystore else "-unsigned"
-        dst = args.out / f"Firefly-Twilight-v{version}{suffix}.apk"
+        dst = args.out / f"Firefly-Afterflare-Wallpaper-v{version}{suffix}.apk"
         shutil.copyfile(apk, dst)
         print("Built", dst)
 

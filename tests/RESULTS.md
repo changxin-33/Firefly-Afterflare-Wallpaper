@@ -1,6 +1,6 @@
 # 流萤·末光 v1.0 原画版测试记录
 
-- 安装包 `Firefly-Twilight-v1.0.apk` 共 26,333,871 字节，包名为 `local.wallpaper.liuying.twilight`。显示版本为 `1.0`，内部版本号为 `1`。已通过 APK v1、v2、v3 签名验证与 ZIP 对齐检查。
+- 安装包 `Firefly-Afterflare-Wallpaper-v1.0.apk` 共 26,333,871 字节，包名为 `local.wallpaper.liuying.twilight`。显示版本为 `1.0`，内部版本号为 `1`。已通过 APK v1、v2、v3 签名验证与 ZIP 对齐检查。
 - 发布包的 SHA-256 为 `2522b5164c125a8cc50f9d30ae9cb8319e53db6aac20113ed45dcafa3e3d4e26`。使用其他密钥签名时，文件摘要会变化。
 - APK 内仅有一段视频 `res/raw/loop.mp4`，与旧版的最高画质文件逐字节一致。FFmpeg 完整解码了 660 帧，时长 11 秒，1440×3200，60 fps。用附带的源码重新编译后，未签名包内的 7 个文件与发布包中的同名文件全部一致。
 - [Android 15 模拟器](api35.json) 全新安装后通过 1080×1920、480×854、720×1640 三种竖屏分辨率下的应用预览、系统预览和返回测试。请求旋转 90° 后应用预览仍为竖屏。
