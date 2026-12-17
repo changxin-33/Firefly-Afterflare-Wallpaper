@@ -1,0 +1,28 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="local.wallpaper.liuying.twilight" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="36"/>
+    <uses-permission android:name="android.permission.SET_WALLPAPER"/>
+    <queries>
+        <intent><action android:name="android.service.wallpaper.WallpaperService"/></intent>
+        <package android:name="com.miui.securitycenter"/>
+    </queries>
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+    <uses-feature android:name="android.hardware.screen.portrait" android:required="true"/>
+    <uses-feature android:name="android.software.live_wallpaper" android:required="true"/>
+    <application android:allowBackup="false" android:label="@string/title" android:icon="@drawable/icon" android:supportsRtl="true">
+        <activity android:name=".Apply" android:exported="true" android:theme="@style/PreviewTheme"
+            android:taskAffinity="local.wallpaper.liuying.twilight.preview" android:launchMode="singleTask"
+            android:screenOrientation="portrait" android:resizeableActivity="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <service android:name=".Twilight" android:exported="true" android:permission="android.permission.BIND_WALLPAPER" android:label="@string/title">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService"/>
+            </intent-filter>
+            <meta-data android:name="android.service.wallpaper" android:resource="@xml/wallpaper"/>
+        </service>
+    </application>
+</manifest>

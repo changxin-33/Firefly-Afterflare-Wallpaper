@@ -1,0 +1,12 @@
+* text=auto eol=lf
+
+*.mp4 binary
+*.gif binary
+*.png binary
+*.npy binary
+*.npz binary
+*.jpg binary
+*.apk binary
+*.zip binary
+*.bat text eol=crlf
+*.cmd text eol=crlf

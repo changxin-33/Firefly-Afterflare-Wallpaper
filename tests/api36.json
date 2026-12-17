@@ -1,0 +1,28 @@
+{
+  "apk": "Firefly-Twilight-v1.0.apk",
+  "sha256": "2522b5164c125a8cc50f9d30ae9cb8319e53db6aac20113ed45dcafa3e3d4e26",
+  "api": 36,
+  "versionCode": 1,
+  "versionName": "1.0",
+  "fresh_install": true,
+  "home": {
+    "bright_phases": [
+      1.77,
+      12.51,
+      23.89
+    ],
+    "samples": 34
+  },
+  "lock": {
+    "bright_phases": [
+      4.83,
+      16.63,
+      27.06
+    ],
+    "samples": 34
+  },
+  "loaded_media": [
+    "loop in app",
+    "loop in service"
+  ]
+}

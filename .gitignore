@@ -1,0 +1,62 @@
+# Android packages and build output
+/out/
+build/
+.gradle/
+*.apk
+*.apks
+*.aab
+*.idsig
+*.class
+*.dex
+*.iml
+local.properties
+build.local.ps1
+
+# Machine configuration and signing material
+.env
+.env.*
+*.local.properties
+key.properties
+keystore.properties
+signing.properties
+/keys/
+/signing/
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+*.pem
+*.pk8
+*.password
+
+# Android SDK, temporary emulator disks and test evidence
+/sdk/
+/jdk/
+/tests/sdk/
+/tests/avd*/
+/tests/evidence*/
+*.log
+
+# The APK uses only the final portrait loop.
+*.mp4
+!/project/res/raw/loop.mp4
+
+# Intermediate video frames and caches. Keep the tracked arrays in video/.
+/video/*.png
+/video/*.jpg
+/video/eye.npy
+/video/hcache.npy
+/video/left.npy
+/video/right.npy
+
+# Local Python and editor state
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
