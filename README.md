@@ -1,4 +1,4 @@
-# 流萤·末光（Firefly Twilight）
+# 流萤·末光（Firefly • Afterflare Wallpaper）
 
 | 完整动画（11 秒） | 澎湃 OS 风格锁屏 | 澎湃 OS 风格桌面 |
 | :---: | :---: | :---: |
