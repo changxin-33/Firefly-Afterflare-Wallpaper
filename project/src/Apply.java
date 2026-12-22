@@ -3,6 +3,9 @@ package local.wallpaper.liuying.twilight;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.WallpaperManager;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.ComponentName;
 import android.graphics.*;
@@ -17,6 +20,7 @@ import android.view.*;
 import android.widget.*;
 
 public final class Apply extends Activity implements TextureView.SurfaceTextureListener {
+    private static final String PROJECT_URL="https://github.com/changxin-33/Firefly-Afterflare-Wallpaper";
     private static final int DIRECT=101, LIST=102, SETTINGS=103;
     private FrameLayout page, controls;
     private TextureView film;
@@ -76,10 +80,32 @@ public final class Apply extends Activity implements TextureView.SurfaceTextureL
         v.setOnClickListener(x->open(type));
         return v;
     }
+    private Drawable headerBackground() {
+        GradientDrawable circle=new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(0x19e4f6ff);
+        circle.setStroke(dp(.8f),0x68e4f6ff);
+        return new InsetDrawable(new RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x44ffffff),circle,null),dp(4));
+    }
+    private void openProject() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(PROJECT_URL)));
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            new AlertDialog.Builder(this).setTitle(R.string.github_unavailable)
+                .setMessage(PROJECT_URL)
+                .setPositiveButton(android.R.string.copy,(d,w)->{
+                    ClipboardManager clipboard=getSystemService(ClipboardManager.class);
+                    clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.title),PROJECT_URL));
+                })
+                .setNegativeButton(android.R.string.cancel,null).show();
+        }
+    }
     private final class Toggle extends View {
         private final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
         Toggle() {
             super(Apply.this);
+            setBackground(headerBackground());
             setFocusable(true);
             setOnClickListener(v->{
                 if (failed) {
@@ -103,11 +129,7 @@ public final class Apply extends Activity implements TextureView.SurfaceTextureL
             float u=getWidth()/48f;
             c.translate(getWidth()/2f,getHeight()/2f);
             c.scale(u,u);
-            ink.setStyle(Paint.Style.FILL); ink.setColor(0x19e4f6ff);
-            c.drawCircle(0,0,20,ink);
-            ink.setStyle(Paint.Style.STROKE);ink.setStrokeWidth(.8f);ink.setColor(0x68e4f6ff);
-            c.drawCircle(0,0,20,ink);
-            ink.setStyle(Paint.Style.FILL);ink.setColor(Color.WHITE);
+            ink.setColor(Color.WHITE);
             if(paused||failed){
                 Path p=new Path();p.moveTo(-4,-7);p.lineTo(7,0);p.lineTo(-4,7);p.close();
                 c.drawPath(p,ink);
@@ -168,6 +190,13 @@ public final class Apply extends Activity implements TextureView.SurfaceTextureL
         title.setLetterSpacing(.08f);
         title.setShadowLayer(dp(6),0,dp(1),0xcc081025);
         header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        ImageButton github=new ImageButton(this);
+        github.setImageResource(R.drawable.ic_github);
+        github.setScaleType(ImageView.ScaleType.CENTER);
+        github.setBackground(headerBackground());
+        github.setContentDescription(getString(R.string.open_github));
+        github.setOnClickListener(v->openProject());
+        header.addView(github,new LinearLayout.LayoutParams(dp(48),dp(48)));
         toggle=new Toggle();
         header.addView(toggle,new LinearLayout.LayoutParams(dp(48),dp(48)));
         controls.addView(header,at(-1,-2,Gravity.TOP));

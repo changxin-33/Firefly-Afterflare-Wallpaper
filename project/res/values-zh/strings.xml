@@ -2,6 +2,8 @@
     <string name="title">流萤·末光</string>
     <string name="description">蝶落掌心，化作蓝焰。</string>
     <string name="pause">暂停预览</string>
+    <string name="open_github">打开 GitHub 项目主页</string>
+    <string name="github_unavailable">无法打开 GitHub 链接</string>
     <string name="resume">播放预览</string>
     <string name="retry">重试播放</string>
     <string name="service">动态壁纸服务</string>

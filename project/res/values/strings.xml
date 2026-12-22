@@ -2,6 +2,8 @@
     <string name="title">流萤·末光</string>
     <string name="description">A butterfly lands in her palm and turns into a blue flame.</string>
     <string name="pause">Pause preview</string>
+    <string name="open_github">Open project on GitHub</string>
+    <string name="github_unavailable">Unable to open the GitHub link</string>
     <string name="resume">Play preview</string>
     <string name="retry">Retry preview</string>
     <string name="service">Live wallpaper service</string>
