@@ -1,8 +1,14 @@
-"""Retouch the moving thorax on the separated video plate before the near
-palm is composited. The original flame and sparks share that same plate."""
+"""Composite the costume and hair, then the live foreground, beneath the near palm."""
 import cv2 as cv
 import numpy as np
 from whole17 import outline,phase,follow,matrix,mix,blur,s,ramp,warp
+from mattes import path
+from folded import FoldedArm,ShoulderStrap
+from portrait20 import ShoulderLight
+from uncovered import Garment
+from brooch import Brooch
+from textiles import Ruffle
+from oversleeve import OuterSleeve
 breath=follow(phase.astype('f'),.2,1.3).astype('f')
 
 def blend(p,q,w):
@@ -15,42 +21,168 @@ def spread(p,r):
  k=cv.getStructuringElement(cv.MORPH_ELLIPSE,(2*r+1,2*r+1))
  return cv.morphologyEx(p,cv.MORPH_CLOSE,k)
 
+class Firelight:
+ # Read the unmodified source once. These coordinates are relative to
+ # the hand plate so the original foreground stays in screen space.
+ area=np.s_[96:548,320:864]
+ def __init__(self):
+  y,x=np.mgrid[self.area].astype('f')
+  self.window=s((x-366)/28)*s((y-96)/16)*s((856-x)/16)
+  self.sky=s((x-494)/57)*s((365-y)/106)
+  self.sparks=s((x-467)/42)*s((365-y)/57)
+  self.ignition=s((x-482)/35)*s((614-x)/27)*s((y-290)/51)*s((483-y)/22)
+  self.release=s((x-534)/54)*s((408-y)/70)
+  self.fold=s((567-x)/40)*s((y-278)/43)
+  self.lock=s((503-x)/29)*s((y-222)/50)
+  self.flame=(x>488)&(x<643)&(y<442)&(y>202)
+  self.small=cv.getStructuringElement(cv.MORPH_ELLIPSE,(5,5))
+  self.near=cv.getStructuringElement(cv.MORPH_ELLIPSE,(9,9))
+  # Stop the diffuse edge before the crop and let the sky keep its
+  # original light as the butterfly flies into the shot.
+  self.fade=self.window*s((548-y)/38)*(1-.47*self.sky)
+  self.lower_left=s((y-374)/26)*s((x-451)/26)*s((566-x)/38)*s((512-y)/29)
+  self.flare=cv.getStructuringElement(cv.MORPH_ELLIPSE,(23,23))
+
+ def matte(self,src,n):
+  b,g,r=cv.split(src.astype('f'))
+  cyan=g-r
+  burn=s((n-140)/7)*s((335-n)/7)
+  # Identify the connected light in the flight path. The pale folds of
+  # the old costume and the fingers below the flame are separate islands.
+  edge=10*self.fold
+  wing=s((b-214-edge)/(26-edge*.6))*s((g-140)/46)*s((cyan-20)/23)
+  fire=s((b-230)/23)*s((g-175)/40)*s((cyan-41)/53)
+  white=s((b-244)/10)*s((g-218)/19)*s((cyan-4)/13)
+  hot=s((b-245)/9)*s((g-233)/10)*burn
+  seed=np.maximum.reduce([wing+(fire-wing)*burn,white,hot])
+  count,labels=cv.connectedComponents(np.uint8(seed>.66))
+  keep=np.zeros(count,'f')
+  keep[labels[self.flame]]=1
+  keep[0]=0
+  support=blur(cv.dilate(keep[labels],self.near),1.5)
+  # Restore only the bright perimeter of those connected shapes. Fill
+  # white-hot centres even where saturation has erased the blue hue.
+  body=s((b-216-9*burn-edge*(1-burn))/26)*s((g-135-31*burn)/49)*s((cyan-20)/34)
+  pearl=s((b-236)/17)*s((g-208)/26)*s((cyan+3)/14)
+  body=np.maximum.reduce([body,pearl,seed])*support
+  # Keep the old silver strand out at the left edge of open wings.
+  body*=1-self.lock*(1-burn)*s((50-cyan)/22)
+  # The translucent ignition front precedes the saturated flame.
+  onset=s((n-140)/4)*s((149-n)/4)
+  if onset:
+   base=s((b-200)/39)*s((g-145)/57)*s((cyan-19)/31)
+   base=blur(cv.morphologyEx(base,cv.MORPH_CLOSE,self.flare),2.2)
+   body=np.maximum(body,self.ignition*base*onset)
+  # Wing tips, separate sparks and the two fine trails over the sky.
+  glint=s((b-186)/56)*s((g-112)/71)*s((cyan-22)/39)
+  detail=s((g-blur(g,6)-5)/19)*glint
+  violet=s((b-216)/33)*s((g-122)/51)*s((b-r-20)/36)
+  upper=np.maximum.reduce([detail,seed,glint*self.sky,violet*self.sky])
+  core=np.maximum(body,upper*self.sparks)
+  core*=1-s((n-329)/6)*(1-self.release)
+  core=cv.morphologyEx(core,cv.MORPH_CLOSE,self.small)
+  return blur(core,.78)*self.window*s(min(n-46,383-n)/12)
+
+ def glow(self,back,src,alpha,n):
+  # Scatter only the light emitted by the current wings and fire.
+  # Work below the sharp foreground so its antialiased edges stay intact.
+  fade=s(min(n-73,353-n)/13)
+  if not fade:return back
+  power=alpha*(.38+.62*s((src[:,:,1].astype('f')-117)/113))
+  half=cv.resize(np.float32(power),None,fx=.5,fy=.5,interpolation=cv.INTER_AREA)
+  burn=s((n-138)/16)*s((337-n)/14)
+  # A narrow rim plus a fainter falloff. The larger flame needs less
+  # gain per pixel than a folded wing.
+  spill=blur(half,2.4)*.62+blur(half,7.4)*.38
+  light=cv.resize(spill,alpha.shape[::-1],interpolation=cv.INTER_LINEAR)
+  light*=self.fade*(1.18-.21*burn)*fade
+  return mix(back,np.float32([255,243,132]),np.minimum(light,1))
+
+ def apply(self,plate,source,n):
+  if 46<n<383:
+   src=source[self.area]
+   alpha=self.matte(src,n)
+   # The first translucent frames still contain a line from the old
+   # neckline. Restore colour only within the existing flame matte.
+   onset=s((n-140)/4)*s((149-n)/3)
+   if onset:
+    src=mix(src,np.maximum(src,np.uint8([248,212,124])),onset)
+    # The old collar makes a thin spur in the first translucent
+    # frames. Remove it before it can emit a second line of light.
+    local=self.lower_left*onset
+    opened=cv.morphologyEx(alpha,cv.MORPH_OPEN,self.near)
+    alpha+=(blur(opened,2.6)-alpha)*local
+    src=mix(src,blur(src,4.2),local)
+   back=self.glow(plate[self.area],src,alpha,n)
+   plate[self.area]=mix(back,src,alpha)
+
+
 class Satin:
  roi=np.s_[300:720,80:680]
  satin=np.s_[492:778,32:371]
+ strap=np.s_[410:620,:160]
  def __init__(self):
+  self.light=Firelight()
+  self.outer_sleeve=OuterSleeve()
+  self.shoulder_light=ShoulderLight()
+  self.folded=FoldedArm()
+  self.far_strap=ShoulderStrap()
+  self.garment=Garment()
+  self.brooch=Brooch()
+  self.ruffle=Ruffle()
   self.y,self.x=np.mgrid[110:530,-120:480].astype('f')
   self.v,self.u=np.mgrid[132:418,32:371].astype('f')
   top=outline()
   self.top=top[:np.where(top[:,0]>711)[0][0]]
+  # Screen x, and y relative to 1800. Match the tangents of the trim
+  # emerging behind the silver lock and the two lines above the bow.
+  self.sy,self.sx=np.mgrid[50:260,400:560].astype('f')
+  self.outer=path((390,103.7),(396,106,401,111,407,118),
+                  (420,132,432,139,445,152),(460,167,474.3,193,483.5,210),
+                  (493.5,228.5,504,247,517.2,265))
+  self.inner=path((390,84),(399,85,406,94,412,101),
+                  (426,115.8,438,122,452,137),(471,157.35,486,184,500,210),
+                  (509.9,228.4,521,247,535.4,265))
+
+ def shoulder(self,plate,z,strand):
+  # Move both edges with the shoulder, independent of the hand's lag.
+  # Blend into the slightly faster motion of the chest below the thumb.
+  y=self.sy+22.8*z
+  x=self.sx+z*(8.45-7.05*s((y-162)/122))
+  left=x-ramp(y,self.outer[:,1],self.outer[:,0])
+  right=x-ramp(y,self.inner[:,1],self.inner[:,0])
+  weight=s((self.sx-400)/7)*s((x-404)/12)*s((y-80)/16)*s((256-y)/24)
+  weight*=s((left+31)/15)*s((36-right)/16)
+  # Remove the old crossing and the duplicated strokes on either side.
+  skin=blend(np.float32([212,178,208]),np.float32([214,189,211]),s((left+5)/17))
+  skin=blend(skin,np.float32([226,200,232]),s((y-143)/22)*s((5-left)/12))
+  skin=blend(skin,np.float32([254,251,248]),s((y-152+.52*left)/35))
+  silk=blend(np.float32([241,218,221]),np.float32([252,249,246]),s((y-110)/73))
+  sheen=np.exp(-.5*((left+right-5)/8)**2)*s((x-411)/22)*s((190-y)/45)
+  silk=blend(silk,np.float32([255,249,255]),.29*sheen)
+  # The rolled satin edges stay inside the moving shoulder strap.
+  turn=s((y-94)/17)*s((223-y)/24)
+  silk-=np.exp(-.5*((left-2.4)/1.65)**2)[...,None]*turn[...,None]*np.float32([8,16,10])
+  silk+=np.exp(-.5*((right+3.5)/1.36)**2)[...,None]*turn[...,None]*np.float32([7,14,13])
+  patch=blend(skin,silk,s((left+1)/2)*s((1-right)/2))
+  light=s((y-120)/62)
+  width=1.0-.16*light
+  stroke=(.92-.15*light)*np.exp(-.5*(left/width)**2)
+  stroke+=(.91-.36*light)*np.exp(-.5*(right/width)**2)
+  patch=blend(patch,np.float32([109,69,97]),stroke)
+  # The hair plate starts at y=1735. Composite its moving alpha before
+  # the original foreground hand matte is laid over the entire strap.
+  hair=strand[115:325,400:560]
+  under=patch[:,:hair.shape[1]]
+  under[:]=blend(under,hair[:,:,:3],hair[:,:,3].astype('f')/255)
+  plate[self.strap]=mix(plate[self.strap],patch,weight)
 
  def dress(self,plate,z):
   # Chest coordinates are relative to (400,1800) on the final screen.
   p=plate[self.satin].astype('f')
   u=self.u; v=self.v
-  x=u+7.75*z
-  y=v+30.7*z
-  # Keep the edge of the little folded ribbon in front of the chest.
-  line=ramp(y,[269,285,300,311,320,335,355,380,398],[81,87,94,99,105,119,136,158,177])
-  edge=ramp(y,[325,360,370,375,380,385,390,395,405],[202,198,194,188,184,180,177,174,172])
-  below=s((edge-x-.2)/2.7)
-  # Follow the colour gradient under the original long diagonal mark.
-  # Protect the narrow ink line of the bow at the very end.
-  fabric=warp(p,u-32+16*s((v-290)/80),v-132-27)
-  fabric=blur(fabric,4.2)
-  light=np.float32([254,252,250])
-  fabric=light+(np.maximum(fabric,light-5)-light)*.44
-  m=s((y-268)/17)*s((404-y)/8)*s((x-line+18)/11)*s((line+49-x)/18)*below
-  p=blend(p,fabric,m)
-  # Reconnect the bow edge left by the diagonal, with a smooth taper
-  # toward the original lower fold. Limit the join to the two short ends.
-  contour=ramp(y,[378,383,388,392,396,400,403,407,410,414],[186,181.1,177.8,175.6,173.8,172.7,172.4,172.6,173.2,174.4])
-  dx=x-contour-.58*z
-  side=window(dx,y,-8,380,7,413,6)
-  side*=s((y-380)/9)*s((413-y)/7)
-  satin=blend(np.float32([254,252,250]),np.float32([253,248,253]),s((dx+1)/3))
-  satin=blend(satin,np.float32([91,61,79]),(.71-.18*s((y-388)/20))*np.exp(-.5*(dx/.81)**2))
-  p=blend(p,satin,side)
+  # Keep the source underarm crease and its shadow down to the first
+  # white ruffle. They already move together on this plate.
   # Fade the small pink notch and broken streaks in the light field above
   # the brooch. Guard the blue trim and the silver band separately.
   x=u+2.05*z; y=v+21.3*z
@@ -77,29 +209,21 @@ class Satin:
   right=ramp(a,[285,300,310,320,330,340,351],[151.0,165,175,185.6,196.4,208.1,220.1])-6.7*z
   inner=window(u-right,a,-19,307,-1,350,6)
   p=blend(p,blur(spread(p,3),2.3),inner*.90)
-  # Rejoin the two narrow silver edges where the thumb passes over them.
-  # Do this below the thumb matte so it cannot affect the fingertip.
-  a=v+20.3*z
-  mid=ramp(a,[154,170,186,198,214,230,247],[55,63,71.6,77.5,85.5,94.6,105.0])
-  mid-=z*ramp(a,[152,180,195,211,230,247],[9.0,8.6,7.9,6.1,4.3,2.2])
-  d=u-mid
-  d2=d-18.2+.065*(a-197)
-  wt=window(d,a,-13,169,32,232,10)*s((230-a)/15)
-  ribbon=blur(warp(p,u-32+47-d,v-132+11),3.)
-  ribbon=np.maximum(ribbon,np.float32([250,248,244]))
-  ribbon=blend(ribbon,np.float32([251,249,246]),.39*s((d+1)/4)*s((20-d)/3))
-  ink=np.float32([112,83,94])
-  ribbon=blend(ribbon,ink,.77*np.exp(-.5*(d/.85)**2)+.55*np.exp(-.5*(d2/.82)**2))
-  p=blend(p,ribbon,wt)
   plate[self.satin]=np.clip(np.rint(p),0,255).astype('uint8')
 
- def apply(self,plate,n):
+ def apply(self,plate,n,strand,right,source):
   z=breath[n]
   self.dress(plate,z)
-  p=plate[self.roi].astype('f')
-  back=p.copy()
-  # The thin branched strokes below the choker lie between the neck
-  # and a pale blue lock of hair. Keep the lock's outside rim crisp.
+  self.ruffle.apply(plate,z)
+  self.garment.apply(plate,z)
+  self.shoulder(plate,z,strand)
+  self.brooch.apply(plate,z)
+  # Lay the loose sleeve behind the fingers only after separating the
+  # palm. The silver lock then curls over the shoulder in its own space.
+  self.outer_sleeve.apply(plate,z,breath[n-4],breath[n-9])
+  right.curl(plate[115:695,182:832],n)
+  back=plate[self.roi].astype('f')
+  # Clear the old strand and its baked-in lines below the choker.
   neck=np.s_[55:231,137:354]
   q=back[neck]
   x=self.x[neck]+200+4.5*z
@@ -108,109 +232,23 @@ class Satin:
   curved=window(x,y,243,22,387,171,19)*s((edge-x-4)/12)
   curved*=s((x-297+.59*(y-44))/17)
   curved=np.maximum(curved,window(x,y,246,79,314,116,10))
-  # The contour of the strand moves above a second, detached trace.
-  hair=window(x,y,342,104,429,140,9)*s((y-106)/7)
-  curved=np.maximum(curved,hair)
+  # The restored shoulder covers the old lower edge of the strand.
+  # Keep the rolling edge of the lining out of the neck clean-up.
+  curved*=s((359-x)/24)
   curved=np.maximum(curved,window(x,y,276,13,308,87,12)*s((x-291+.62*(y-50))/8))
   clean=blur(spread(q,5),5.25)
   q[:]=blend(q,clean,curved)
-  q[:]=blend(q,blur(spread(q,4),3.3),hair)
-  # The shoulder travels less than the breastbone. Retain one tapering
-  # sweep between the braid and the upper sleeve, with no doubled v.
-  cuff=np.s_[96:295,356:600]
-  q=back[cuff]
-  x=self.x[cuff]+200+1.8*z
-  y=self.y[cuff]-170+15.55*z
-  soft=blur(spread(q,5),6.3)
-  seam=ramp(y,[70,80,89,95,100,105,110,120,130,144,154,169,180,193,207,220],
-              [499,511,522,529,534.8,539,541.9,546.2,549.5,552.6,555.2,559.6,564,570.5,580.6,593])
-  d=x-seam
-  # Sample on both sides of the edge. Do not flatten the moving highlights.
-  L=warp(soft,x-(436+1.8*z)-16,y-(36+15.55*z))
-  R=warp(soft,x-(436+1.8*z)+18,y-(36+15.55*z))
-  base=blend(L,R,s((d+1.5)/3.6))
-  base=blend(soft,base,s((24-abs(d))/18))
-  edge=s((y-89)/16)*s((224-y)/27)
-  fade=s((d+25)/15)*s((654-x)/31)*edge
-  fade*=s((y-104+.63*(x-589))/39)+s((104-.63*(x-589)-y+39)/39)*s((585-x)/13)
-  fold=window(x,y,559,132,677,224,23)*s((y-147+.36*(x-605))/14)
-  patch=np.maximum(fade,fold)
-  # Stop at the outline of the far ruffle.
-  patch*=s((663-x)/15)
-  # Retain a single broad fold on the sleeve under the ribbon.
-  crease=y-(171.3-.38*(x-621)+.0044*(x-621)**2)
-  taper=s((x-575)/30)*s((667-x)/31)
-  base*=1-(np.exp(-.5*(crease/1.22)**2)*taper)[:,:,None]*np.float32([.09,.17,.18])
-  base*=1-(np.exp(-.5*(d/.93)**2)*(.37+.35*s((147-y)/42)))[:,:,None]*np.float32([.58,.9,.83])
-  q[:]=blend(q,base,patch)
-  # Fade the abrupt square end of the hair into one tapered strand.
-  dist=x-(589.95+.265*(y-96)-.0052*(y-96)**2-.000103*(y-96)**3)
-  tip=window(x,y,564,89,609,163,16)*s((y-94)/12)
-  center=blur(spread(q,4),4.3)
-  mask=s((y-93)/16)*s((151-y)/30)
-  center*=1-(np.exp(-.5*(dist/.91)**2)*mask)[:,:,None]*np.float32([.21,.40,.39])
-  q[:]=blend(q,center,tip)
-  # Preserve the fan of the sleeve with a single continuous arc.
-  blend_edge=s((x-612)/18)*s((678-x)/10)*s((y-149)/11)*s((200-y)/12)
-  hue=blur(spread(q,4),4.5)
-  hue*=1-(np.exp(-.5*(crease/.99)**2)*s((682-x)/29))[:,:,None]*np.float32([.14,.25,.26])
-  q[:]=blend(q,hue,blend_edge)
-  # Soften the short diagonal shadow on the skin before it meets the palm.
-  shadow=s((37-abs(x-(501+.29*(y-154))))/19)*s((y-101)/43)*s((220-y)/24)*s((-d-22)/12)
-  q[:]=blend(q,blur(q,10),shadow*.91)
-  cyan=0.
-  out=back
-
+  plate[self.roi]=back
+  self.shoulder_light.apply(plate,n,z)
+  self.far_strap.apply(plate,phase[n])
+  self.folded.apply(plate,z)
+  self.light.apply(plate,source,n)
+  # Only the near palm outline receives this soft reflection.
   if 81<=n<380:
-   b,g,r=cv.split(p)
+   b,g,r=cv.split(plate[self.roi].astype('f'))
    t=s((n-81)/17)*s((380-n)/24)
-   # Compute a broad, smooth light field and a compact opaque core
-   # separately. The wider halo should never bring old ink back.
-   halo=blur(s((g-r+5)/89),15.5)*t
-   white=s((g-204)/28)*s((b-214)/23)*s((g-r+4)/23)
-   blue=s((g-r-92)/56)*s((b-204)/38)*s((g-154)/54)
-   core=np.maximum(white,blue)
-   center=s((self.x-210)/59)*s((321-self.y)/44)
-   local=s((n-144)/12)*s((310-n)/9)
-   # Isolate the white centre with an envelope that opens back up
-   # when the butterflies emerge. Preserve the tiny bright sparks.
-   gate=(1-local)+local*center
-   lum=core*gate
-   sealed=cv.morphologyEx(lum,cv.MORPH_CLOSE,cv.getStructuringElement(cv.MORPH_ELLIPSE,(15,15)))
-   lum=lum+(sealed-lum)*local
-   # Exclude light-toned dress and neck from the flame matte.
-   gateX=s((self.x-172)/65)*s((328-self.y)/39)
-   luminous=blur(lum,1.1)*t*gateX
-   cyan=halo
-   spot=local*center*s((self.y-140)/26)*s((465-self.x)/31)*s((g-201)/24)*s((b-209)/23)
-   washed=cv.morphologyEx(p,cv.MORPH_CLOSE,cv.getStructuringElement(cv.MORPH_ELLIPSE,(9,9)))
-   p+=(washed-p)*spot[:,:,None]*.78
-   out=back+(p-back)*luminous[:,:,None]
-   # A soft volume inside the source fire. Fill only between bright
-   # opposing rims. Leave the edge, sparks and butterfly silhouettes intact.
-   onset=s((n-141)/7)*s((176-n)/9)
-   release=s((n-299)/6)*s((335-n)/8)
-   if onset+release>0:
-    X,Y=self.x,self.y
-    reach=s((X-204)/56)*s((448-X)/35)*s((320-Y)/29)*s((Y-140)/30)
-    rim=np.maximum(blue,white*s((g-r-8)/37))
-    rim*=reach*s((b-203)/36)
-    small=cv.resize(rim,(150,105),interpolation=cv.INTER_AREA)
-    # Surrounding flame on both sides supplies scattered light inside.
-    box=cv.copyMakeBorder(small,18,18,18,18,cv.BORDER_CONSTANT)
-    filled=cv.morphologyEx(box,cv.MORPH_CLOSE,cv.getStructuringElement(cv.MORPH_ELLIPSE,(33,33)))[18:-18,18:-18]
-    body=cv.resize(blur(filled,1.18),(600,420),interpolation=cv.INTER_CUBIC)
-    haze=cv.resize(blur(filled,5.2),(600,420),interpolation=cv.INTER_CUBIC)
-    inward=s((body-.09)/.64)*s((haze-.15)/.39)
-    light=s((Y-163)/98)
-    veil=(onset+release)*reach*(.94*inward+.065*haze)
-    veil*=1-.92*s((g-r-35)/65)
-    tint=np.float32([255,224,113])+light[:,:,None]*np.float32([0,24,74])
-    bloom=out+(tint-out)*veil[:,:,None]
-    out=bloom
-
-  plate[self.roi]=np.clip(np.rint(out),0,255).astype('uint8')
-  return cyan
+   return blur(s((g-r+5)/89),15.5)*t*s((462-self.y)/114)
+  return 0.
 
  def finish(self,result,n,cyan):
   # Keep the original fine ink line around the moving near palm.

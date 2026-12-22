@@ -35,6 +35,16 @@ env.pop("ANDROID_SERIAL", None)
 env["PATH"] = str(ADB.parent) + os.pathsep + env["PATH"]
 
 
+def check_version(info):
+    manifest = ET.parse(ROOT.parent / "project" / "AndroidManifest.xml").getroot()
+    android = "{http://schemas.android.com/apk/res/android}"
+    name = manifest.attrib[android + "versionName"]
+    code = int(manifest.attrib[android + "versionCode"])
+    fields = info.split()
+    assert f"versionName={name}" in fields and f"versionCode={code}" in fields
+    return name, code
+
+
 def adb(*args, timeout=45, check=True, binary=False):
     result = sp.run([str(ADB), "-P", PORT, *args], cwd=ROOT, env=env, timeout=timeout,
                     stdout=sp.PIPE, stderr=sp.PIPE)
@@ -249,7 +259,7 @@ def test(apk):
             result = device("install", str(apk), timeout=120)
             assert "Success" in result, result
             info = shell("dumpsys", "package", PKG)
-            assert "versionName=1.0" in info and "versionCode=1 " in info
+            check_version(info)
             print("Locale",shell("cmd","locale","set-app-locales",PKG,"--user","0","--locales","zh-CN",check=False))
             launch = shell("am", "start", "-W", "-n", PKG+"/.Apply")
             assert "Status: ok" in launch, launch

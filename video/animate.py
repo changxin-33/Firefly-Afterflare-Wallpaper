@@ -1,4 +1,7 @@
 from mattes import *
+from rightlock import RightLock
+from folded import LeftShoulder
+from textiles import near_sleeve
 def smooth(data,r=2):
  return sum(np.roll(data,i,axis=0)*np.exp(-.5*(i/r)**2) for i in range(-3*r,3*r+1))/sum(np.exp(-.5*(i/r)**2) for i in range(-3*r,3*r+1))
 j=smooth(np.load('join.npy'),2)
@@ -17,6 +20,7 @@ class Left:
   m,b=left((760,650))
   p,b=lplate(ref[:760],m,b)
   self.p=ref.copy()
+  near_sleeve(p)
   self.p[:760]=p
   self.h=part(ref[:435,:470],m[:435,:470])
   # clean two intersections where the former shoulder outline touched the hair
@@ -24,24 +28,33 @@ class Left:
   for i in range(254,263):
    a[357:371,i]=a[357+i-253:371+i-253,253]
 
-  # Refine the inner edge of the very narrow cyan strand, removing bits of trim.
+  # Refine the inner edge of the very narrow silver strand, removing bits of trim.
   for v in range(135,239):
    k=np.flatnonzero(m[v]>.5)[-1]
    offset=np.clip(np.interp(v,[135,158,182,198,209,230,238],[11,9,6,5,5,4,5]),4,11)
    for u in range(k-15,k):
     a[v,u,3]=min(a[v,u,3],round(255*float(s((u-k+offset+1)/1.7))))
-  # Replace baked-in line crossing with an antialiased blue highlight.
+  # Replace baked-in line crossing with an antialiased silver highlight.
   for v in range(146,241):
    rightlim=np.interp(v,[146,160,170,180,190,200,210,220,230,240],[432.6,430.8,428.9,426.7,424.5,422,419.1,415.9,412,408])
    width=np.interp(v,[146,161,181,205,228,240],[11,9,7.5,6,5,4.5])
    opacity=s((v-146)/19)*s((240-v)/19)
    t=(np.arange(397,436)-rightlim)/width+1
    alpha=s(t*width/1.7+.46)*s((1-t)*width/1.6+.4)
-   blue=s((v-156)/65)
-   cols=np.float32([[148,87,73],[228,158,103],[209,154,113],[103,54,71]])*(1-blue)+np.float32([[247,203,174],[255,249,225],[255,242,200],[155,103,85]])*blue
+   shine=s((v-156)/65)
+   cols=np.float32([[131,88,107],[192,155,166],[186,147,161],[100,60,78]])*(1-shine)+np.float32([[225,197,210],[255,249,250],[252,239,245],[141,99,117]])*shine
    rgba=np.stack([np.interp(t,[0,.33,.71,1],ch) for ch in cols.T]+[alpha*255],axis=1)
    cov=(abs(t-.5)<1.08)[:,None]*opacity
    a[v,397:436]=np.clip(a[v,397:436]*(1-cov)+rgba*cov,0,255)
+  # Match the original ends of the fine lock to the silver over the strap.
+  # Recolour before warping so the same rim is used on both shoulder layers.
+  v,u=np.mgrid[96:334,315:439].astype('f')
+  strand=a[96:334,315:439,:3]
+  inner=ramp(v,[96,150,200,245,278,303,334],[417,415,412,392,375,353,312])
+  weight=s((u-inner)/4)*s((v-96)/52)*(1-s((v-146)/19)*s((240-v)/19))
+  blue,g,r=cv.split(strand.astype('f'))
+  silver=cv.merge((np.minimum(blue,g+35),g,np.minimum(255,g+10)))
+  strand[:]=mix(strand,silver,weight*s((blue-r-5)/15))
   self.blue=part(ref[455:755,:390],b[455:755,:390])
   x,y=grid(*ref.shape[:2]);self.x=x;self.y=y
   self.m=s((615-x)/125)*s((923-y)/130)
@@ -94,7 +107,8 @@ class Left:
   xx=u-motion*(1-k)-k*tx[area]
   yy=v-(fy*s((v-126)/110))*(1-k)-k*ty[area]
   under=base[area].copy()
-  base[area]=over(under,self.h,xx,yy)
+  strand=warp(self.h,xx,yy)
+  base[area]=mix(under,strand[:,:,:3],strand[:,:,3].astype('f')/255)
   occlude=s((py[area]-320+px[area])/2)*s((83-px[area])/10)*s((275-yy)/5)
   base[area]=mix(base[area],under,occlude)
   area=np.s_[455:755,:390]
@@ -117,9 +131,19 @@ class Left:
   m*=1-self.fore
   m=m*(1-self.blend)+lower*self.m*self.blend
   raw=warp(f,x+(ux-x)*self.blend,y+(uy-y)*self.blend)
-  return mix(raw,base,m)
+  # Reuse the exact strand pixels where the dress is restored below the hand.
+  return mix(raw,base,m),strand
+# Both the hair compositor and the exposed neck sample the same moving edge.
+right_wind=wind(.05)
+right_tip=wind(.23)
+def wisp_shift(n,e):
+ z=phase[n]
+ return -7*z+e*(5*right_tip[n]-4*z),-21*z+4*e*right_wind[n]
+
 class Right:
  def __init__(self,ref):
+  self.lock=RightLock()
+  self.shoulder=LeftShoulder()
   m,b=right(ref.shape)
   self.p=rplate(ref,m,b)
   self.h=part(ref,m)
@@ -129,14 +153,14 @@ class Right:
   hand=ramp(x[0],[80,100,125,139,152,166,184,201,218,235,252,268,285,300,320,335,350,365,380,395,410,425,440,455,475,490,505],[383,388,390,389,385,381,380,382,386,392,402,415,427,436,445,450,454,457,458,457,454,450,444,437,427,418,408])
   self.hand=hand
   self.m=s((hand-y-5)/13)*s((x-83)/49)*s((485-x)/52)*s((y-132-68*s((219-x)/67))/48)
-  self.wind=wind(.05)
-  self.tip=wind(.23)
+  self.wind=right_wind
+  self.tip=right_tip
   self.a=s((x-195)/177)
   self.e=s((y-171)/118)
   self.rear=s((x-275)/80)
   self.pin=s((y-302)/75)
 
- def apply(self,f,n):
+ def background(self,f,n):
   x,y=self.x,self.y
   z=phase[n]
   bx=(-9+8*self.a)*z
@@ -151,23 +175,27 @@ class Right:
   dx=dx*(1-anchor)+anchor*(-1*z+2.5*self.tip[n]*(1-self.pin))
   dy=dy*(1-anchor)+anchor*(-15*z+2*self.wind[n]*(1-self.pin))
   back=over(back,self.h,x-dx,y-dy)
-  back=over(back,self.w,x-(-7*z+self.e*(5*self.tip[n]-4*z)),y-(-21*z+4*self.e*self.wind[n]))
-  if 85<=n<=374:
-   # keep the original luminous foreground intact, including flame and sparks
-   B,G,R=cv.split(f.astype('f'))
-   opacity=s((G-R+2)/54)
-   glow=blur(opacity,5)
-   fade=float(s((n-85)/25)*s((374-n)/33))
-   # restrict compositing to the moving light front, away from the blue curl
-   light=s((x-173)/74)+s((glow-.24)/.45)
-   back=mix(back,f,np.maximum(opacity,glow)*np.minimum(light,1)*fade)
-  return mix(f,back,self.m)
+  wx,wy=wisp_shift(n,self.e)
+  back=over(back,self.w,x-wx,y-wy)
+  # The original wings and flame are composited once, after the curl.
+  result=mix(f,back,self.m)
+  self.shoulder.apply(result,z)
+  self.lock.tuck(result,f,root,z)
+  return result
+
+ def curl(self,frame,n):
+  self.lock.apply(frame,n,rz[n,1,0],phase[n])
+
+ def apply(self,f,n):
+  result=self.background(f,n)
+  self.curl(result,n)
+  return result
 if __name__=='__main__':
  from roto import L,R
  l=Left(L[0,:,:650]);r=Right(R[0])
  A=[];B=[]
  for i in [0,65,135,207,268,341,400,460,545,588,638,659]:
-  a=l.apply(L[i,:,:650],i)
+  a,_=l.apply(L[i,:,:650],i)
   b=r.apply(R[i],i)
   A.append(a[75:440,:490]);B.append(b[87:472,70:512])
   if i in [0,65,341,545,588]:c.imwrite(f'layer{i}.png',np.hstack([a[:720,:520],c.copyMakeBorder(b[:510,:526],0,210,0,0,0)]))

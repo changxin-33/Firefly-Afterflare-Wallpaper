@@ -2,7 +2,8 @@
 to two 200x160 crops of the aligned source drawings. Upper lashes act as
 occluders, so neither the iris nor the reflected light is stretched."""
 import cv2 as c, numpy as np
-from light_blink import params, mats, alpha, ease, poses
+from light_blink import params, mats, alpha, ease, poses, intervals
+from tracking import a as source_eyes, X, Y
 from functools import lru_cache
 
 S=3
@@ -219,11 +220,41 @@ def close(n):
    t=(n-release)/(end-release)
    return 1-ease(t+.075*np.sin(np.pi*t))
  return 0.
+
+# Centres in the aligned open drawing. Track only the two unobscured
+# frames bracketing each replacement, never a moving lid or a closed eye.
+pupils=np.float32([(142,189),(358,107)])
+def gaze_track():
+ reference=c.cvtColor(poses[0],c.COLOR_BGR2GRAY)
+ def offset(i):
+  aligned=c.warpAffine(source_eyes[i],mats[i],(580,320),flags=c.INTER_CUBIC|c.WARP_INVERSE_MAP)
+  points,ok,_=c.calcOpticalFlowPyrLK(reference,c.cvtColor(aligned,c.COLOR_BGR2GRAY),
+                                    pupils,None,winSize=(27,27),maxLevel=2)
+  if not ok.all():raise ValueError(f'Cannot locate pupils at frame {i}')
+  return points-pupils
+ offsets={}
+ for start,end in intervals:
+  first,last=offset(start),offset(end)
+  for i in range(start,end+1):
+   offsets[i]=mix(first,last,(i-start)/(end-start))
+ return offsets
+gaze=gaze_track()
+
 def adjust(raw,i):
  weight=params(i)
  if not weight:return raw
  m=mats[i]
- layer=c.warpAffine(eyelids(close(i)),m,(580,320),flags=c.INTER_CUBIC)
+ # Combine head motion and gaze in one sampling pass. Translate the
+ # pupil rigidly and let the correction fall off before the eye corners.
+ inv=c.invertAffineTransform(m).astype('f')
+ u=inv[0,0]*X+inv[0,1]*Y+inv[0,2]
+ v=inv[1,0]*X+inv[1,1]*Y+inv[1,2]
+ for (cx,cy),(dx,dy) in zip(pupils,gaze[i]):
+  distance=((u-cx)/72)**2+((v-cy)/55)**2
+  falloff=ease((1-distance)/.8)
+  u-=dx*falloff
+  v-=dy*falloff
+ layer=c.remap(eyelids(close(i)),u,v,c.INTER_CUBIC)
  mask=c.warpAffine(alpha,m,(580,320),flags=c.INTER_LINEAR)[:,:,None]*weight
  return np.clip((layer.astype('f')-raw)*mask+raw+.5,0,255).astype('uint8')
 if __name__=='__main__':

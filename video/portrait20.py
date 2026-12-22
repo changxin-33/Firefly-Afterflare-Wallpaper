@@ -1,8 +1,9 @@
 import numpy as np, cv2 as cv
-from geom19 import motion
+from geom19 import motion,marks
 from cheeks19 import smoothstep as s,mix
 from study20 import aligned,seq,plate,pair,montage
 from whole17 import matrix
+from animate import wisp_shift
 def curve(t,x,y):
  x=np.float64(x);y=np.float64(y);t=np.clip(t,x[0],x[-1])
  i=np.clip(np.searchsorted(x,t,side='right')-1,0,len(x)-2)
@@ -113,8 +114,16 @@ def neckpose(x,y,n):
  # The choker rests near the jaw. The lower strap follows the shoulders.
  w=.74*s(y,542,698)
  return np.float32(x-w*chest[n,0]),np.float32(y-w*chest[n,1])
+jaw_side=marks[np.argmax(marks[:,1]):][::-1]
+
+def jaw_shadow(x,y):
+ jaw=np.interp(y,jaw_side[:,1],jaw_side[:,0]).astype('f')
+ light=s(y-.7*(x-575),445,535)
+ return jaw,np.float32([210,149,198])+light[...,None]*np.float32([10,30,20])
+
 class Neck:
- def __init__(self,ref):
+ def __init__(self,ref,show_near):
+  self.show_near=show_near
   self.roi=np.s_[446:753,209:666]
   self.Y,self.X=np.mgrid[self.roi].astype('f')
   x,y=self.X,self.Y
@@ -129,12 +138,12 @@ class Neck:
   block=s(x,347,386)*s(x,488,465)
   under=shadow(color,[211,183,209],.86*block)
   under=shadow(under,[220,194,227],s(x,437,478)*s(x,531,490))
-  pix=mix(pix,under,s(y-limit,-2.2,.4))
+  pix=mix(pix,under,s(y-limit,-2.2,.4)) if show_near else ref[self.roi].copy()
   endline=curve(x,[365,377,399,417,434,443,451,458,463,469,475],[647,648,650.4,650.6,650.1,649.7,648.1,644,636.4,625.4,610.8])
   patch=s(x,383,404)*s(x,467,453)*s(y,641,648)
   color=shadow(under,[211,187,191],s(endline-y,-1,5)*.82)
   color=shadow(color,[237,212,215],s(x,410,455)*s(endline-y,-1,3)*.8)
-  color=shadow(color,[104,64,90],np.exp(-((y-endline)/.94)**2)*(.64-.52*s(x,412,427)*s(x,451,442)))
+  color=shadow(color,[104,64,90],np.exp(-((y-endline)/.87)**2)*(.64-.34*s(x,412,427)*s(x,451,442)))
   pix=mix(pix,color,patch)
   # Construct the skin surface behind the dark blue strand, preserving
   # the original shading to the right of the occlusion.
@@ -158,7 +167,29 @@ class Neck:
   boundary=s(x-join,-.3,2.6)
   boundary=np.maximum(boundary,s(x-inner,-1.6,-.45)*s(y,557,548))
   pix=mix(base,pix,boundary)
+  # Clear the cyan patches under the choker on the neutral neck plate.
+  # The outlines and the occluding lock already have independent motion.
+  b,g,r=cv.split(pix.astype('f'))
+  excess=np.maximum(b-r-4,0)
+  skin=s(x,255,289)*s(x,506,479)*s(y,536,576)*s(y,675,651)
+  warm=cv.merge((b-.33*excess,g,r+.67*excess))
+  pix=mix(pix,warm,skin)
   self.ref[self.roi]=pix
+  self.side=np.s_[383:610,535:665]
+  self.sy,self.sx=np.mgrid[self.side].astype('f')
+
+ def clear_side(self,f,n):
+  # Reprojection of the jaw can expose a blue rim in the shadow.
+  # Neutralize it here, keeping the linework and lit skin intact.
+  q=f[self.side]
+  x,y=invxy(n,self.sx,self.sy)
+  jaw,target=jaw_shadow(x,y)
+  b,g,r=cv.split(q.astype('f'))
+  shade=s(y,413,445)*s(y,604,565)*s(x-jaw,.8,3.4)*s(x,653,626)*s(x,543,563)
+  shade*=s(g,50,96)*s(g,221,178)*s(b-r,2,23)
+  tone=target+(.26*(g-target[:,:,1])+.88*np.minimum(g-144,0))[...,None]
+  q[:]=mix(q,tone,shade)
+
  def apply(self,f,n):
   X,Y=self.X,self.Y
   x,y=invxy(n,X,Y)
@@ -170,13 +201,79 @@ class Neck:
   start=curve(x,[220,282,295,305,320,340,360,380,400,425,450,480,500,510,516,525,540,550,562,575,590,605,640],[519,523,518,514.0,521,532,542.5,550.5,556.6,562.5,567.9,573.8,577.5,578.4,575.6,565.3,546.9,534.3,518,500,477,439,436])
   matte=s(x-border,0.6,2.35)*s(y-start,-1.4,.36)
   matte*=s(x,593,551)*s(y,477,515)
-  matte*=s(hand-Y,-.35,1.05)
+  if self.show_near:matte*=s(hand-Y,-.35,1.05)
+  else:matte*=s(v,660,650)
   end=curve(x,[245,262,280,300,315,330,350,376,400,440,480,504,542,560,590],[594,605,617,631,649,666,672,679,685,688,687,676,665,642,616])
   matte*=s(y-end,1,-13)
+  # Stop at the choker to avoid projecting the neutral neck over
+  # the moving jaw shadow and the thumb.
+  matte*=1-s(u,505,523)*s(y,519,540)
   f[self.roi]=mix(f[self.roi],neck,matte)
+  self.clear_side(f,n)
   return f
+
+class ShoulderLight:
+ # Remove the old cyan fringe on the skin before laying down
+ # the strap or either hand. Work in face coordinates
+ # on the hand plate, whose origin is (270,180) in this space.
+ side=np.s_[203:491,265:418]
+ def __init__(self):
+  self.sy,self.sx=np.mgrid[self.side].astype('f')
+  self.sx+=270
+  self.sy+=180
+  self.sway=s(self.sy,466,584)
+
+ def apply(self,f,n,z):
+  q=f[self.side]
+  x,y=invxy(n,self.sx,self.sy)
+  jaw,target=jaw_shadow(x,y)
+  # The finer streak runs down onto the lit collarbone. Follow the
+  # shoulder here, extending its light only across the pale cyan fringe.
+  dx,dy=wisp_shift(n,self.sway)
+  u=self.sx-dx
+  v=self.sy-dy
+  mid=np.interp(v,[502,533,550,570,590,611,628,642,656],
+                [584,582,582,586,597,608,620,644,664]).astype('f')
+  d=u-mid
+  # Stop the neck retouch inside the rebuilt shoulder. The bow
+  # and its lower strap already have their own highlights and ink.
+  neck_only=s(self.sx,623,609)
+  rim=s(v,496,537)*s(v,665,644)*s(abs(d),32,14)*neck_only
+  b,g,r=cv.split(q.astype('f'))
+  # Keep the changing value of the folded trim, including its thin ink.
+  # Only the light side of the seam should merge into the collarbone.
+  light=s(v,577,657)
+  surface=np.float32([254,246,251])-light[...,None]*np.float32([4,14,5])
+  seam=np.interp(v,[510,530,550,570,590,610,620,633,642],
+                 [592,593.4,595.6,599.5,606,613.6,619.4,628,647]).astype('f')
+  fill=s(v,579,595)*s(g,163,206)*s(seam-u,.4,4.5)*s(v,644,625)
+  cast=np.maximum(0,b-r-5)
+  red=r+.64*cast
+  neutral=cv.merge((b-.36*cast,np.minimum(g,red-5),red))
+  fixed=mix(neutral,surface,fill)
+  q[:]=mix(q,fixed,rim)
+  # Carry the jaw shadow into warm shoulder light. Cover the last
+  # trace of the old folded edge even when the loose lock swings left.
+  # The upper shadow travels with the jaw. Ease its lower edge onto
+  # the source shadow at the neck, which rises with the chest.
+  line=.84*(x-570)+.54*(y-552.5)
+  chest_edge=.84*(self.sx-556+23*z)+.54*(self.sy-575)
+  line+=(chest_edge-line)*s(y,480,547)
+  soft=s(x,576,628)
+  peach=np.float32([218,178,228])+s(y,473,586)[...,None]*np.float32([25,52,22])
+  lit=mix(surface,peach,soft)
+  shoulder=mix(target,lit,s(line,-1.,1.+20*soft))
+  join=s(v,445,476)*s(v,634,606)*s(self.sx,557,581)*s(self.sx,634,615)
+  join*=s(x-jaw,3,7)*s(x,556,570)
+  q[:]=mix(q,shoulder,join)
+  # A faint part of the original tendon moves in and out of the light
+  # with the old strand. Lift that trace only on the lit side.
+  clean=s(self.sx,541,556)*s(self.sx,600,581)*s(y,512,548)*s(y,633,615)
+  clean*=s(q[:,:,1].astype('f'),200,227)*s(x-jaw,6,13)
+  q[:]=mix(q,np.maximum(q,surface),clean)
+
 class Portrait:
- def __init__(self,ref):
-  self.parts=[Brow(ref,0),Brow(ref,1),Neck(ref)]
+ def __init__(self,ref,show_near=True):
+  self.parts=[Brow(ref,0),Brow(ref,1),Neck(ref,show_near)]
  def apply(self,f,n):
   for item in self.parts:item.apply(f,n)

@@ -81,7 +81,6 @@ class Hand:
   self.dress=s((edge-u+1.5)/3)
   self.trim=895.4-1.23*(u-550)
 
-  self.area=np.s_[480:604,12:160]
   self.sildepth=depth
 
   # Continue the top edge of the brooch under the wrist. Work in body
@@ -100,8 +99,17 @@ class Hand:
   for rx,ry,dx0,dy0 in [(546,748,23,-4),(657,694,11,-19)]:
    self.reflections+=np.exp(-((x-rx)**2+(y-ry)**2)/180)
   self.reflections*=s((ref[:,:,2].astype('f')-ref[:,:,1]-28)/65)
- def apply(self,f,n,debug=False):
+ def apply(self,f,n,debug=False,show_near=True):
   z=float(phase[n])
+  if show_near:
+   fg,alpha=self.foreground(f,n,z)
+  else:
+   fg=alpha=None
+  plate=self.background(f,z)
+  if debug:return plate,fg,alpha
+  return mix(plate,fg,alpha) if show_near else plate
+
+ def foreground(self,f,n,z):
   mat=matrix(n)
   light=float(energy[n])*(1+.045*sin(n*.2))
   # Only sample the current-frame light and sparks. The thumb's source outline
@@ -124,6 +132,9 @@ class Hand:
    layer=c.add(layer,shade,dtype=c.CV_8U)
   fg=c.warpAffine(layer,mat,(W,H),flags=c.INTER_CUBIC)
   alpha=c.warpAffine(self.alpha,mat,(W,H),flags=c.INTER_LINEAR)
+  return fg,alpha
+
+ def background(self,f,z):
   back=c.remap(f,self.outer+z*self.outer_shift,None,c.INTER_LINEAR,borderMode=c.BORDER_REPLICATE)
   soft=blur(c.resize(back,(W//4,H//4),interpolation=c.INTER_AREA),2.25)
   soft=c.resize(soft,(W,H),interpolation=c.INTER_CUBIC)
@@ -148,18 +159,6 @@ class Hand:
   cloth=mix(cloth,np.broadcast_to([88,44,74],cloth.shape),np.exp(-d*d/2.25)*.95)
   garment=mix(sky,cloth,self.dress)
   plate[area]=mix(plate[area],garment,self.pinkfix*blur(fill[area],3.6))
-  # The thin piping under the thumbnail continues on the collar at a slight angle.
-  area=self.area
-  u=self.x[area];v=self.y[area]
-  p=plate[area]
-  q=u-(83.9+7.8*z+(.52+z*.13)*(v-570))
-  trim=warp(f,np.full_like(u,173),np.maximum(v+49,np.full_like(v,580)))
-  trim=blur(trim,5)
-  shade=np.exp(-q*q/1.75)*.88+.6*np.exp(-(q-18.4)**2/1.35)
-  trim=mix(trim,np.broadcast_to([97,67,79],trim.shape),shade)
-  weight=s((v-(539-21*z))/10)*s((132-u+11*z)/18)*s((u-45)/21)*s((567-v-9*z)/5)
-  plate[area]=mix(p,trim,weight)
 
-  if debug:return plate,fg,alpha
-  return mix(plate,fg,alpha)
+  return plate
 def mixf(a,b,t):return a+(b-a)*t

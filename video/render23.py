@@ -2,6 +2,7 @@ from portrait import *
 from concurrent.futures import ThreadPoolExecutor
 from collections import deque
 import clean23, portrait20, cheeks19, whole17, time, blink18 as soft, animate as st
+show_near='--hide-near-hand' not in sys.argv[4:]
 cv.setNumThreads(1)
 prepare()
 start=time.time()
@@ -16,19 +17,18 @@ def render():
  left=right=hand=jaw=detail=None
  def produce(n,raw):
   nonlocal left,right,hand,jaw,detail
-  frame=np.frombuffer(raw,np.uint8).reshape(2160,W,3)
+  source=np.frombuffer(raw,np.uint8).reshape(2160,W,3)
+  frame=source.copy()
   if soft.params(n):
-   frame=frame.copy()
    patch=frame[880:1200,1040-X:1620-X]
    patch[:]=soft.adjust(patch,n)
   if n==0: left=st.Left(frame[1180:,:650]);right=st.Right(frame[1000:1580,582:1232])
-  if not frame.flags.writeable:frame=frame.copy()
-  frame[1180:,:650]=left.apply(frame[1180:,:650],n)
-  frame[1000:1580,582:1232]=right.apply(frame[1000:1580,582:1232],n)
+  frame[1180:,:650],strand=left.apply(frame[1180:,:650],n)
+  frame[1000:1580,582:1232]=right.background(frame[1000:1580,582:1232],n)
   if n==0:hand=whole17.Hand(frame[885:2025,400:])
-  plate,fg,alpha=hand.apply(frame[885:2025,400:],n,True)
-  cyan=retouch.apply(plate,n)
-  frame[885:2025,400:]=whole17.mix(plate,fg,alpha)
+  plate,fg,alpha=hand.apply(frame[885:2025,400:],n,True,show_near)
+  cyan=retouch.apply(plate,n,strand,right,source[885:2025,400:])
+  frame[885:2025,400:]=whole17.mix(plate,fg,alpha) if show_near else plate
   # Isolate the cheek contour after the foreground locks have been animated.
   face=frame[705:1395,130:920]
   if n==0:jaw=cheeks19.Cheeks(face)
@@ -36,9 +36,9 @@ def render():
   # Restore the neck and eyebrows in their own spaces after the jaw,
   # retaining foreground bangs, animated eyes and the hand.
   region=frame[705:1605,130:1070]
-  if n==0:detail=portrait20.Portrait(region.copy())
+  if n==0:detail=portrait20.Portrait(region.copy(),show_near)
   detail.apply(region,n)
-  retouch.finish(frame[885:2025,400:],n,cyan)
+  if show_near:retouch.finish(frame[885:2025,400:],n,cyan)
   return process(frame,n)
  def send(n,out):
   enc.stdin.write(memoryview(out))

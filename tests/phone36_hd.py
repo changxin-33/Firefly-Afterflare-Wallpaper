@@ -66,8 +66,8 @@ def run(apk):
     assert not shell("pm","path",PKG,check=False).startswith("package:")
     assert "Success" in dev.device("install",str(apk),timeout=120)
     info=shell("dumpsys","package",PKG)
-    assert "versionName=1.0" in info and "versionCode=1 " in info
-    print("Fresh install 1.0 (1) OK")
+    name,code=dev.check_version(info)
+    print(f"Fresh install {name} ({code}) OK")
     assert "Status: ok" in shell("am","start","-W","-n",PKG+"/.Apply")
     time.sleep(3)
     dev.await_focus(True)
@@ -82,7 +82,7 @@ def run(apk):
     shell("input","keyevent","3")
     time.sleep(2)
     report={"apk":apk.name,"sha256":hashlib.sha256(apk.read_bytes()).hexdigest(),
-            "api":36,"versionCode":1,"versionName":"1.0","fresh_install":True,
+            "api":36,"versionCode":code,"versionName":name,"fresh_install":True,
             "home":sample("home")}
     shell("locksettings","set-disabled","false")
     shell("input","keyevent","223")

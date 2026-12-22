@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="local.wallpaper.liuying.twilight" android:versionCode="1" android:versionName="1.0">
+    package="local.wallpaper.liuying.twilight" android:versionCode="2" android:versionName="1.1">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.SET_WALLPAPER"/>
     <queries>
