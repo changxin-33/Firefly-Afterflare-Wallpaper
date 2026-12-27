@@ -1,7 +1,7 @@
 """Reconstruct the parts of the collar and dress exposed under the hands."""
 import cv2 as cv
 import numpy as np
-from folded import drawing,lining_edge,rolled_edge,bodice_motion,open_shoulder
+from folded import drawing,lining_edge,lining_light,rolled_edge,bodice_motion,open_shoulder
 from mattes import path,blur,s
 
 
@@ -27,6 +27,7 @@ class Garment:
   paint(cloth,lining)
   rolled_edge(neck,lip,cloth,mask,paint,line)
   line(path((471,450),(452,477,443,493,438,520)),[252,211,247],3,.47,True)
+  lining_light(layer,cloth)
   layer[:]=open_shoulder(layer,x,y)
   layer*=s((y-449)/32)[...,None]
   # A continuation of the rose fabric underneath the clasp.

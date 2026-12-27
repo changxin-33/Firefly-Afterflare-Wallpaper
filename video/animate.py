@@ -183,6 +183,13 @@ class Right:
   self.lock.tuck(result,f,root,z)
   return result
 
+ def ribbon_mask(self,n):
+  # Same hand-off from live hair to painted curl as RightLock.tuck.
+  # Only mask the live end. The free curl has its own moving alpha.
+  u=self.lock.cx-np.float32(rz[n,1,0]*.8)
+  h=np.interp(u[0],*self.lock.edge.T).astype('f')-15*phase[n]
+  return 1-s((211-u)/6)*s((h+2.1-self.lock.cy)/1.8)
+
  def curl(self,frame,n):
   self.lock.apply(frame,n,rz[n,1,0],phase[n])
 

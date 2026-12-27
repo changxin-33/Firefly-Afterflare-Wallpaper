@@ -25,6 +25,7 @@ class Firelight:
  # Read the unmodified source once. These coordinates are relative to
  # the hand plate so the original foreground stays in screen space.
  area=np.s_[96:548,320:864]
+ backdrop=np.s_[0:704,416:1040]
  def __init__(self):
   y,x=np.mgrid[self.area].astype('f')
   self.window=s((x-366)/28)*s((y-96)/16)*s((856-x)/16)
@@ -42,6 +43,38 @@ class Firelight:
   self.fade=self.window*s((548-y)/38)*(1-.47*self.sky)
   self.lower_left=s((y-374)/26)*s((x-451)/26)*s((566-x)/38)*s((512-y)/29)
   self.flare=cv.getStructuringElement(cv.MORPH_ELLIPSE,(23,23))
+  # Exposed sky behind the lifted fingers, before sleeve compositing.
+  v,u=np.mgrid[self.backdrop].astype('f')
+  self.sky_weight=s(v/54)*s((704-v)/86)*s((u-425)/49)
+  self.sky_weight*=s((u-430-.65*np.maximum(v-204,0))/53)
+  self.sky_kernel=cv.getStructuringElement(cv.MORPH_ELLIPSE,(11,11))
+
+ def sky_floor(self,patch):
+  # Exclude small stars and sparks from the broad illumination estimate.
+  low=cv.resize(patch,None,fx=.25,fy=.25,interpolation=cv.INTER_AREA)
+  return blur(cv.morphologyEx(low,cv.MORPH_OPEN,self.sky_kernel).astype('f'),2)
+
+ def clear_sky(self,plate,n):
+  # Frame zero is processed before the render workers start. Store only
+  # its low-frequency colour so the flying sparks remain live.
+  patch=plate[self.backdrop]
+  if n==0:
+   self.dark_sky=self.sky_floor(patch)
+   self.floor=cv.resize(self.dark_sky,patch.shape[1::-1],interpolation=cv.INTER_LINEAR)
+  burn=s((n-125)/17)*s((360-n)/19)
+  if not burn:return
+  lift=self.sky_floor(patch)-self.dark_sky
+  # The source already contains a cyan wash. Isolate its green and
+  # blue increase over the unlit sky, leaving the flame itself intact.
+  strength=s((lift[:,:,1]-lift[:,:,2]-1)/7)*s((lift[:,:,0]-1)/8)
+  strength*=s((51-self.dark_sky[:,:,1])/20)
+  spill=cv.resize(lift*strength[...,None],patch.shape[1::-1],interpolation=cv.INTER_LINEAR)
+  # Do not cut a dark moat around moving glints or the flame tip.
+  spill=np.minimum(spill,np.maximum(patch-self.floor+2,0))
+  b,g,_=cv.split(patch.astype('f'))
+  protect=s((g-85)/72)*s((b-138)/77)
+  amount=self.sky_weight*burn*(1-protect)
+  patch[:]=cv.subtract(patch,spill*amount[...,None],dtype=cv.CV_8U)
 
  def matte(self,src,n):
   b,g,r=cv.split(src.astype('f'))
@@ -213,15 +246,12 @@ class Satin:
 
  def apply(self,plate,n,strand,right,source):
   z=breath[n]
+  self.light.clear_sky(plate,n)
   self.dress(plate,z)
   self.ruffle.apply(plate,z)
   self.garment.apply(plate,z)
   self.shoulder(plate,z,strand)
   self.brooch.apply(plate,z)
-  # Lay the loose sleeve behind the fingers only after separating the
-  # palm. The silver lock then curls over the shoulder in its own space.
-  self.outer_sleeve.apply(plate,z,breath[n-4],breath[n-9])
-  right.curl(plate[115:695,182:832],n)
   back=plate[self.roi].astype('f')
   # Clear the old strand and its baked-in lines below the choker.
   neck=np.s_[55:231,137:354]
@@ -240,7 +270,11 @@ class Satin:
   q[:]=blend(q,clean,curved)
   plate[self.roi]=back
   self.shoulder_light.apply(plate,n,z)
-  self.far_strap.apply(plate,phase[n])
+  # Finish the jaw shadow first so it cannot erase the inner bow edge.
+  self.far_strap.apply(plate,phase[n],n,right.ribbon_mask(n))
+  # The near edge of the ruffle occludes the drifting ribbon end.
+  self.outer_sleeve.apply(plate,z,breath[n-4],breath[n-9])
+  right.curl(plate[115:695,182:832],n)
   self.folded.apply(plate,z)
   self.light.apply(plate,source,n)
   # Only the near palm outline receives this soft reflection.

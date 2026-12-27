@@ -45,6 +45,12 @@ def lining_edge():
          path((427,537),(447,489,452,458,459,421),(468,373,480,312,435,249)))
 
 
+def shoulder_rim():
+ # Both the exposed shoulder and the turned facing meet on this arc.
+ return (path((465,252),(521,291,586,311,586,365)),
+         path((586,365),(586,441,459,470,426,520)))
+
+
 def shoulder_cut(x,y):
  # Place the facing farther out on the shoulder, with both ends still
  # tucked beneath the hair and the palm. The rolled edge, its shadow
@@ -52,16 +58,35 @@ def shoulder_cut(x,y):
  neck,_=lining_edge()
  row=y[:,:1]
  edge=np.interp(row,neck[::-1,1],neck[::-1,0]).astype('f')
- offset=82*s((row-202)/115)*s((503-row)/148)
+ # Roll the opening off the shoulder in one arc. It turns back towards
+ # the seam behind the palm without pulling the free strap along.
+ upper,lower=shoulder_rim()
+ rim=np.vstack([upper,lower[1:]])
+ opening=np.interp(row,rim[:,1],rim[:,0]).astype('f')
+ offset=np.where(row<252,82*s((row-202)/115),
+                 np.maximum(opening-edge,0)*s((520-row)/10))
  opening=edge+offset
  inside=s((x-369)/(opening-376))
  outside=s((opening+131-x)/126)
  return x-offset*inside*outside
 
 
-def open_shoulder(layer,x,y):
- u=shoulder_cut(x,y)
- return cv.remap(layer,u-x[0,0],y-y[0,0],cv.INTER_CUBIC)
+def open_shoulder(layer,x,y,cut=None):
+ # The narrow rolled edge compresses along both axes as the cuff
+ # recedes. Integrate the source footprint to retain the thin ink.
+ u=(shoulder_cut(x,y) if cut is None else cut)-x[0,0]
+ v=y-y[0,0]
+ uy,ux=np.gradient(u)
+ result=cv.remap(layer,u,v,cv.INTER_CUBIC)
+ rows=np.flatnonzero(np.any(ux>1.1,axis=1))
+ if len(rows):
+  r=slice(rows[0],rows[-1]+1)
+  avg=np.zeros_like(result[r])
+  for dx in (-1/3,0,1/3):
+   for dy in (-1/3,0,1/3):
+    avg+=cv.remap(layer,u[r]+dx*ux[r]+dy*uy[r],v[r]+dy,cv.INTER_CUBIC)
+  result[r]+=(avg/9-result[r])*s((ux[r]+abs(uy[r])-1)/.8)[...,None]
+ return result
 
 
 def sleeve_light(layer,cloth,y):
@@ -71,6 +96,50 @@ def sleeve_light(layer,cloth,y):
  mid=s((rgb[:,:,0]-25)/54)*s((238-rgb[:,:,0])/72)
  lift=mid*cloth*(1-.56*s((y-615)/287))
  rgb+=lift[...,None]*np.float32([16,16,15])
+ # Bring the bright folds and deep valleys closer to the same muted
+ # violet. Work on premultiplied fabric before the hair and near hand.
+ fall=s((y-474)/340)
+ dye=np.float32([117,96,100])-fall[...,None]*np.float32([46,52,46])
+ weight=cloth*(.41-.22*fall)
+ rgb+=(dye*layer[:,:,3:4]-rgb)*weight[...,None]
+
+
+def sleeve_fade(layer,x,y):
+ # Both pieces of fabric recede towards the same outer silhouette.
+ # Work in their rest pose, keeping the cuff, lapel and hem in register
+ # with their own folds as the arm rises and the loose end trails it.
+ row=y[:,:1]
+ rim=np.interp(row,[240,330,380,470,564,640,694,760,817,880,950,1030],
+                   [695,750,797,827,857,912,929,912,889,840,757,682]).astype('f')
+ start=610+36*s((y-370)/240)-69*s((y-695)/250)
+ outer=s((x-start)/(rim-start))
+ outer*=.68+.32*outer
+ hem=s((y-740)/280)*s((x-567)/107)
+ fade=1-(1-(.86-.15*s((y-705)/155))*outer)*(1-.94*hem**2)
+ # Match the violet sky, the dark gap behind the fingers and the
+ # blue lower sky. Keep alpha intact to cover the original costume.
+ stops=[235,350,464,565,658,765,850,945,1030]
+ colors=np.float32([[56,23,32],[51,21,28],[43,17,24],[47,20,23],
+                    [31,13,16],[36,15,17],[47,19,21],[40,13,13],[43,11,11]])
+ sky=np.stack([np.interp(row,stops,c) for c in colors.T],axis=2).astype('f')
+ rgb=layer[:,:,:3]
+ # Enrich the blue-violet dye before the fade. Taper the effect on
+ # neutral highlights and keep the BT.709 luma of each fold.
+ b,g,r=cv.split(rgb)
+ dye=s((x-490)/110)*s((b-r)/15)*s((b-g-8)/19)
+ weights=np.float32([.0722,.7152,.2126])
+ light=(rgb@weights)[...,None]
+ skylight=(sky@weights)[...,None]
+ rgb+=dye[...,None]*(.12*(rgb-light)+.05*light*(sky/skylight-1))
+ rgb+=(sky*layer[:,:,3:4]-rgb)*fade[...,None]
+
+
+def lining_light(layer,cloth):
+ # Pearl reflection on the turned lining only. Leave the adjacent
+ # shoulder, floating ribbon and boundary ink clear.
+ rgb=layer[:,:,:3]
+ weight=.44*cloth*s((rgb[:,:,0]-99)/69)
+ rgb+=(np.float32([209,183,207])*layer[:,:,3:4]-rgb)*weight[...,None]
 
 
 def rolled_edge(neck,lip,cloth,mask,paint,line):
@@ -179,36 +248,23 @@ class LeftShoulder:
   # A soft rose reflection along the shoulder, separate from the
   # lilac lining. Keep the brightest part of the collarbone exposed.
   layer[:,:,:3]+=cloth[...,None]*np.float32([6,8,7])
+  lining_light(layer,cloth)
   cut=shoulder_cut(x,y)
-  layer[:]=cv.remap(layer,cut-330,self.v,cv.INTER_CUBIC)
+  layer[:]=open_shoulder(layer,x,y,cut)
   boundary=np.interp(y[:,:1],neck[::-1,1],neck[::-1,0]).astype('f')
   exposed=s((boundary-cut-1)/14)*s((x-398)/30)*s((y-238)/49)*s((484-y)/51)
   light=spot(464,375,65,89,27)
   layer[:,:,:3]+=exposed[...,None]*(np.float32([6,6,7])+light[...,None]*np.float32([8,5,4]))
 
-  # The upper arm descends to the right toward the elbow. Let the
-  # fold deepen on the chest side and disappear under the lining.
-  crease=path((436,431),(441,445,454,455,468,465))
-  shade=path((468,465),(460,472,444,460,436,431))
-  depth=s((y-431)/27)
+  # Follow the anterior axillary fold from the chest towards the
+  # inside of the arm. The soft wedge deepens at the sleeve opening.
+  crease=path((450,396),(456,422,479,450,504,468))
+  shade=path((504,468),(481,462,450,424,450,396))
+  depth=s((y-396)/64)
   skin_only=s((boundary-cut-.55)/1.5)
   shadow=blur(mask(np.vstack([crease,shade[1:]])),1.4)
-  paint(shadow*depth*skin_only*.40,[146,76,176])
-  line(crease,[92,42,150],1.68,skin_only*(.42+.53*depth)*s((y-431)/10))
-
-  # The strap comes over the shoulder underneath the loose silver
-  # lock. Its end is tucked well inside the top loop of the bow.
-  inner=path((362,232),(380,257,389,289,390,342))
-  outer=path((378,230),(398,258,407,299,406,342))
-  ribbon=np.vstack([inner,outer[::-1]])
-  strap=mask(ribbon)
-  paint(blur(mask(ribbon+[3,2]),2.1)*.22,[142,87,134])
-  silk=np.float32([246,234,250])-spot(385,257,31,22,24)[...,None]*np.float32([39,54,39])
-  paint(strap*.85,silk)
-  line(inner,ink,1.55,.48)
-  line(outer,ink,1.55,.51)
-  line(path((383,253),(396,277,403,311,402,335)),[255,255,255],2.36,.60,True)
-  line(path((382,273),(388,288,391,304,392,324)),[181,143,181],1.63,.36,True)
+  paint(shadow*depth*skin_only*.39,[138,66,179])
+  line(crease,[90,44,143],1.52,skin_only*(.39+.43*depth)*s((y-396)/19))
 
   # Feather only at the boundaries with the original neck and sleeve.
   top=np.interp(cut,[330,367,392,446,487,508,538,560,600,680],
@@ -240,44 +296,48 @@ def bodice_motion(x,y):
 
 
 class ShoulderStrap:
- # The knot and lower band are in front of the collar but behind
- # both hands. Keep them off the texture sampled by the moving palm.
- area=np.s_[260:590,272:496]
+ # A single floating ribbon under the silver lock. The two ends are
+ # fixed to the costume, with the bow riding on the free middle section.
+ area=np.s_[180:590,288:688]
  def __init__(self):
   y,x=np.mgrid[self.area].astype('f')
-  self.u=x-272
-  self.v=y-260
+  self.u=x-288
+  self.v=y-180
   self.dx,self.dy=bodice_motion(x,y)
+  # Keep the knot rigid and ease its motion into the attachment points.
+  self.free=s((y-230)/71)*s((524-y)/124)
+  knot=(399,363)
+  self.trail=s((y-385)/96)*s((530-y)/49)
+  self.rx=x-knot[0]
+  self.ry=y-knot[1]
   layer,mask,paint,line,spot=drawing(x,y)
-  ink=[66,33,72]
-  inner=path((391,385),(395,427,407,462,406,527))
-  outer=path((407,383),(411,425,424,461,424,524))
+  ink=[74,48,86]
+  # Leave the root behind the cheek lock. The lifted length bows
+  # away from the neck before drifting across the sleeve opening.
+  upper=path((414,232),(395,260,379,303,*knot))
+  lower=path(knot,(418,420,454,470,496,521))
+  axis=np.vstack([upper,lower[1:]])
+  d=np.gradient(axis,axis=0)
+  normal=np.stack([-d[:,1],d[:,0]],axis=1)
+  normal/=np.linalg.norm(normal,axis=1,keepdims=True)
+  radius=7.9-1.55*s((axis[:,1:2]-273)/109)+1.25*s((axis[:,1:2]-396)/110)
+  inner=axis+normal*radius
+  outer=axis-normal*radius
   band=mask(np.vstack([inner,outer[::-1]]))
-  loop=path((391,379),(377,368,371,349,379,335),
-            (387,323,405,314,410,298),(428,313,436,336,426,354),
-            (420,366,410,371,404,381),(391,379))
-  tail=path((400,392),(427,402,443,384,466,399),
-            (456,399,454,419,438,424),(422,429,407,416,400,392))
-  tie=path((382,370),(392,374,402,375,410,374),
-           (413,380,416,387,415,395),(404,393,392,398,385,401),
-           (384,394,379,382,382,370))
-  # The loops sit higher above the skin and cast a deeper shadow.
-  bow=np.maximum.reduce([mask(loop),mask(tail),mask(tie)])
-  def shadow(shape,dx,dy,soft,amount):
-   shifted=cv.warpAffine(shape,np.float32([[1,0,dx],[0,1,dy]]),x.shape[::-1])
-   paint(blur(shifted,soft)*amount,[126,75,120])
-  shadow(band,3,1.5,2.1,.29)
-  silk=np.float32([231,208,231])+s((y-400)/82)[...,None]*np.float32([22,40,21])
+  # Cool light on the lifted satin. Leave the skin clear beneath the
+  # loose loop, with a soft shadow only where it returns to the dress.
+  contact=s((y-432)/70)
+  paint(blur(mask(np.vstack([inner,outer[::-1]])+[2,4]),4)*contact*.17,[140,91,136])
+  silk=np.float32([241,226,234])+spot(390,312,43,67)[...,None]*np.float32([13,24,19])
+  silk+=spot(459,481,40,35)[...,None]*np.float32([11,16,13])
+  silk-=spot(400,372,26,27)[...,None]*np.float32([19,27,17])
   paint(band,silk)
-  # Derive the satin glints from the same curves as the ink.
   across=outer-inner
-  paint(band*mask(np.vstack([inner+.12*across,(inner+.48*across)[::-1]]))*.53,[255,248,255])
-  line(inner,[92,57,98],1.46,.78)
-  line(outer,[100,66,103],1.54,.8)
-  line(inner+.77*across,[255,255,255],2.22,.93,True)
-  line(inner+.16*across,[173,129,161],1.48,.47,True)
-  # Continue the strap behind the near palm. Keep the entire seam
-  # below its lowest silhouette, including when the two hands separate.
+  line(inner,[92,67,108],1.6,.83)
+  line(outer,[104,78,118],1.6,.80)
+  line(inner+.73*across,[255,255,255],2.37,.94,True)
+  line(inner+.16*across,[175,155,187],1.55,.54,True)
+  # Keep the dress seam behind the palm.
   edge=path((353,557),(381,540,402,520,426,519))
   neck,_=lining_edge()
   end=neck[neck[:,1]>edge[-1,1]]-[1,0]
@@ -287,8 +347,19 @@ class ShoulderStrap:
   line(edge,[103,62,105],1.55,.86)
   line(edge[:-2]+[0,2.7],[255,254,255],2.4,.92,True)
   line(edge[20:-4]+[0,7],[160,127,161],1.47,.66,True)
-  shadow(bow,3.5,4,3.8,.36)
-  shadow(bow,1.4,1.8,1.25,.23)
+
+  # Draw the two leaf-shaped folds in the same local coordinates as
+  # their embroidery, then lay them over the uninterrupted satin band.
+  origin=(288+398-knot[0],180+385-knot[1])
+  bow,mask,paint,line,spot=drawing(self.u+origin[0],self.v+origin[1])
+  loop=path((391,379),(377,368,371,349,379,335),
+            (387,323,405,314,410,298),(428,313,436,336,426,354),
+            (420,366,410,371,404,381),(391,379))
+  tail=path((400,392),(427,402,443,384,466,399),
+            (456,399,454,419,438,424),(422,429,407,416,400,392))
+  tie=path((382,370),(392,374,402,375,410,374),
+           (413,380,416,387,415,395),(404,393,392,398,385,401),
+           (384,394,379,382,382,370))
   paint(mask(tail),np.float32([210,194,213])+spot(443,397,21,22,9)[...,None]*np.float32([44,49,36]))
   paint(mask(path((407,402),(424,412,440,402,452,401),
                   (437,409,430,434,407,402))),[178,151,178])
@@ -306,16 +377,35 @@ class ShoulderStrap:
   line(tie,ink,1.58,.91)
   line(path((391,392),(396,390,408,388,413,392)),[177,141,166],1.32,.52,True)
   line(path((389,377),(395,377,400,378,405,378)),[255,255,255],1.75,.9,True)
-  shoulder_knot(layer)
-  # Reduce the contrast of the satin and its ink in premultiplied
-  # colour. Keep the bow opaque over the band and the lining.
-  shade=np.float32([224,187,219])*layer[:,:,3:4]
-  layer[:,:,:3]+=(shade-layer[:,:,:3])*.27
-  self.layer=blur(layer,.37)
+  shoulder_knot(bow,origin)
+  # Keep a sliver of the upper strap visible between the bow and hair.
+  bow=cv.remap(bow,self.u+.15*self.rx,self.v+.15*self.ry,cv.INTER_CUBIC)
+  # Pearl highlights face the sky, with cooler lavender in the folds.
+  bow[:,:,:3]+=bow[:,:,3:4]*np.float32([13,12,6])
+  # The folds cast onto the ribbon itself, away from the skin.
+  cast=blur(bow[:,:,3],3.2)*band
+  layer[:,:,:3]-=cast[...,None]*np.float32([20,33,23])
+  layer[:]=layer*(1-bow[:,:,3:4])+bow
+  shade=np.float32([232,209,226])*layer[:,:,3:4]
+  layer[:,:,:3]+=(shade-layer[:,:,:3])*.16
+  # Fade the buried anchor inside the opaque part of the silver curl,
+  # well above the visible crossing at the cheek.
+  self.layer=blur(layer*s((y-239)/14)[...,None],.37)
 
- def apply(self,plate,z):
+ def apply(self,plate,z,n,root_mask):
   q=plate[self.area]
-  layer=cv.remap(self.layer,self.u+self.dx*z,self.v+self.dy*z,cv.INTER_CUBIC)
+  # Wind follows the slow curl with a delay. Use integer harmonics so
+  # the position and velocity coincide at both ends of the loop.
+  t=2*np.pi*n/660
+  turn=.039*np.sin(3*t-.8)
+  u=self.u+self.dx*z-self.free*(6.4*np.sin(3*t-.36)+1.2*np.sin(5*t)-turn*self.ry)
+  v=self.v+self.dy*z-self.free*(4.8*np.cos(3*t-.64)+turn*self.rx)
+  # A delayed bend travels past the bow while the tie stays rigid.
+  u-=self.trail*(3.8*np.sin(3*t-1.62)+1.1*np.sin(5*t-.9))
+  layer=cv.remap(self.layer,u.astype('f'),v.astype('f'),cv.INTER_CUBIC)
+  # The original hair root is already on the plate. Protect its ink
+  # before the animated continuation of the curl is laid on top.
+  layer[200-180:309-180,336-288:413-288]*=root_mask[...,None]
   a=np.clip(layer[:,:,3:4],0,1)
   rgb=layer[:,:,:3]
   q[:]=np.clip(q*(1-a)+rgb+.5,0,255).astype('uint8')
@@ -655,7 +745,12 @@ class FoldedArm:
   close=cv.remap(arm,self.u+.5,self.v-1,cv.INTER_LINEAR)
   edge=blur(close,.55)*.045*(1-wrist)*(1-layer[:,:,3])
   layer+=edge[...,None]*np.float32([151,95,147,1])
-  self.layer=blur(open_shoulder(layer,x,y),.46)
+  # The gathered sleeve emerges from below the fastening. Keep the
+  # resting fingers and the silver cuff on their original silhouette.
+  layer*=1-(s((x-408)/61)*s((536-y)/53)*(1-arm))[...,None]
+  layer=open_shoulder(layer,x,y)
+  sleeve_fade(layer,x,y)
+  self.layer=blur(layer,.46)
 
  def apply(self,plate,z):
   back=plate[self.area]

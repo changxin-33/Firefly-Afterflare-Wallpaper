@@ -1,4 +1,5 @@
 from portrait import *
+from headband import Headband
 from concurrent.futures import ThreadPoolExecutor
 from collections import deque
 import clean23, portrait20, cheeks19, whole17, time, blink18 as soft, animate as st
@@ -14,11 +15,13 @@ def render():
  enc=sp.Popen([ff,'-hide_banner','-v','warning','-f','rawvideo','-pix_fmt','bgr24','-s','1440x3200','-r','60','-i','-','-an','-vf','scale=out_color_matrix=bt709:flags=bicubic+accurate_rnd+full_chroma_inp,format=yuv420p,setsar=1/1','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-color_range','tv','-c:v','libx264','-profile:v','high','-level:v','5.2','-preset','medium','-threads','10','-crf','16','-maxrate','39M','-bufsize','50M','-g','180','-movflags','+faststart','-y','whole23.mp4'],stdin=sp.PIPE)
 
  retouch=clean23.Satin()
- left=right=hand=jaw=detail=None
+ left=right=hand=jaw=detail=band=None
  def produce(n,raw):
-  nonlocal left,right,hand,jaw,detail
+  nonlocal left,right,hand,jaw,detail,band
   source=np.frombuffer(raw,np.uint8).reshape(2160,W,3)
   frame=source.copy()
+  if n==0:band=Headband(source)
+  band.apply(frame,n)
   if soft.params(n):
    patch=frame[880:1200,1040-X:1620-X]
    patch[:]=soft.adjust(patch,n)

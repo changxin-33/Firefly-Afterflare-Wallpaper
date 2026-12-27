@@ -37,51 +37,94 @@ class RightLock:
              (373,154,437,134,430,117),(425,104,396,99,365,104.5),
              (335,111,296,174,248,175),(215,176,193,151,178,127))
   silver=surface()
-  paint(silver,np.vstack([upper,lower]),[247,227,240])
-  # Cel shading on the inside of the twist, soft reflected light on
-  # the outside. All these shades are clipped to the same silhouette.
+  # Let the short fringe shade the root. Cool light catches the arch,
+  # while the returning lock turns away from the light above the face.
+  arch=s((x-295)/116)
+  back=s((x-364)/38)*s((y-105+.56*(x-440))/32)
+  base=np.float32([246,228,237])+arch[...,None]*np.float32([7,9,2])
+  base-=s((x-423)/69)[...,None]*np.float32([30,43,50])
+  base-=back[...,None]*np.float32([20,36,47])
+  paint(silver,np.vstack([upper,lower]),base)
   shade=surface()
-  paint(shade,path((165,117),(198,93),(214,147,249,169,303,153),
-                   (279,187),(188,187)),[202,170,202],.69)
-  paint(shade,path((211,76),(235,70),(267,116),(258,112,236,119,199,100)),[185,146,159],.82)
-  paint(shade,path((174,123),(215,170,237,173,264,177),(184,184)),[161,122,159],.63)
-  paint(shade,path((257,175),(308,155,341,107,364,103),
-                   (422,85,429,104,437,112),(373,159),(314,175)),[235,201,199],.84)
-  paint(shade,path((355,99),(390,76,425,79,436,117),
-                   (451,137),(472,160),(514,81),(478,36),(389,51)),[255,246,239],.61)
-  paint(shade,path((411,71),(451,65,474,76,458,105),
-                   (454,89,448,79,411,71)),[255,255,255],.83)
-  paint(shade,path((367,155),(436,119),(475,87,479,78,473,62),
-                   (544,122),(482,264),(333,279)),[238,217,209],.94)
-  paint(shade,path((358,144),(402,141),(373,181,377,222,420,245),
-                   (478,251),(342,258)),[207,171,183],.66)
-  paint(shade,path((494,72),(492,130,409,150,398,198),
-                   (413,145,474,125,469,76)),[254,241,233],.86)
-  paint(shade,path((390,181),(407,149,444,136,470,110),
-                   (448,145,418,153,390,181)),[255,247,239],.77)
+  # Cool underside, with a little rose light reflected from the cheek.
+  paint(shade,path((169,108),(226,88),(232,138,275,159,328,124),
+                   (270,192),(185,179)),[190,160,167],.87)
+  paint(shade,path((181,103),(201,91),(221,166,261,175,302,150),
+                   (255,193),(177,166)),[137,105,109],.79)
+  paint(shade,path((214,77),(233,66),(267,111,277,112,299,119),
+                   (270,117,237,119,218,99)),[155,122,131],.94)
+  paint(shade,path((213,104),(235,125,257,126,277,128),
+                   (270,126,238,111,231,97)),[186,159,169],.63)
+  paint(shade,path((231,145),(255,169,289,157,327,129),
+                   (293,155,265,179,231,145)),[248,215,219],.61)
+  # Taper the shadow up the inner edge as the fibres fan out.
+  paint(shade,path((269,175),(314,151,346,104,374,99),
+                   (398,95,420,104,429,119),(387,153),(312,178)),[185,150,160],.87)
+  paint(shade,path((361,103),(402,70,436,97,434,122),
+                   (405,108,382,99,361,103)),[209,184,189],.83)
+  paint(shade,path((401,91),(423,88,443,100,442,117),
+                   (431,107,422,99,401,91)),[213,186,187],.64)
+  # The turnover has a silver ridge above a steel-blue shaded plane.
+  paint(shade,path((354,167),(429,121),(469,106,478,79,460,53),
+                   (521,67),(516,180),(460,271),(343,258)),[189,150,138],.79)
+  paint(shade,path((442,129),(485,95,483,80,471,65),
+                   (510,82),(494,119),(440,156)),[162,127,122],.8)
+  paint(shade,path((361,162),(405,155),(369,188,385,242,430,247),
+                   (346,262)),[147,102,105],.91)
+  paint(shade,path((389,181),(401,141,478,130,476,84),
+                   (490,125,416,141,389,181)),[240,212,199],.87)
+  paint(shade,path((412,243),(377,223,389,181,424,157),
+                   (399,189,388,211,412,243)),[235,211,205],.72)
   a=silver[:,:,3:4]
   pigment=silver[:,:,:3]
   pigment[:]=pigment*(1-shade[:,:,3:4])+shade[:,:,:3]*a
-  # Violet bounce from the shoulder and blue skylight along the folded tip.
-  shadow=s((y-85)/89)*(1-s((x-290)/54))*.41+s((y-110)/121)*s((x-355)/48)*.84
-  pigment-=a*shadow[...,None]*np.float32([18,43,45])
-  gleam=np.exp(-((x+1.55*y-553)/33)**2)*s((x-346)/66)
-  pigment+=(a*np.float32([255,255,254])-pigment)*gleam[...,None]*.63
-  ink=[95,55,94]
-  paint(silver,upper,ink,.8-.38*s((x-263)/139),1.25)
-  paint(silver,lower,ink,.83-.48*s((x-239)/142),1.25)
-  paint(silver,path((202,104),(224,125,249,137,273,142),
-                    (232,137,216,119,202,104)),[152,92,146],.85)
-  paint(silver,path((403,68),(450,54,507,71,477,111)),[255,241,255],.68,1.)
-  paint(silver,path((438,122),(457,117,477,92,476,76)),[156,112,145],.38,.75)
-  paint(silver,path((219,77),(247,105,277,108,306,122),
+  shade_depth=s((y-133)/101)*s((x-341)/41)
+  pigment-=a*shade_depth[...,None]*np.float32([28,38,31])
+  # Blue-violet occlusion under the crossing bang, fading before the arch.
+  root=s((277-x)/57)*s((y-101)/42)
+  pigment-=a*root[...,None]*np.float32([14,26,27])
+  # Continue the warmer half-tone of the live fringe through the join.
+  reflected=s((249-x+.36*(y-158))/49)*s((y-111)/31)
+  pigment+=(a*np.float32([190,144,176])-pigment)*reflected[...,None]*.91
+  # Narrow skylight on the crest and a broken reflection along the grain.
+  gleam=np.exp(-((x+1.32*y-525)/32)**2)*s((x-314)/85)*s((130-y)/35)
+  pigment+=(a*np.float32([255,254,254])-pigment)*gleam[...,None]*.77
+  ink=[62,30,55]
+  paint(silver,upper,ink,.84-.33*s((x-271)/119),1.45)
+  tip=s((y-217)/12)*s((x-414)/50)
+  paint(silver,lower,ink,(.88-.19*s((x-256)/134))*(1-tip),1.51)
+  def streak(dst,*args):
+   # Keep every reflection within the moving strand, including the tip.
+   tint=surface()
+   paint(tint,*args)
+   dst[:,:,:3]+=tint[:,:,:3]*dst[:,:,3:4]-dst[:,:,:3]*tint[:,:,3:4]
+  streak(silver,path((213,135),(229,162,253,168,268,164),
+                     (248,172,221,154,213,135)),[106,80,100],.66)
+  streak(silver,path((207,111),(233,133,257,140,282,141),
+                    (251,140,226,131,207,111)),[116,87,107],.69)
+  streak(silver,path((223,128),(248,149,264,151,282,150),
+                    (256,155,241,145,223,128)),[243,224,235],.43)
+  streak(silver,path((219,77),(247,105,277,108,306,122),
                     (280,115,244,109,219,77)),[253,249,255],.92)
+  streak(silver,path((309,128),(348,100,379,69,420,69),
+                    (388,70,356,100,309,128)),[255,254,255],.89)
+  streak(silver,path((393,68),(438,54,482,70,486,85)),[255,247,255],.78,1.1)
+  streak(silver,path((413,73),(445,63,467,76,461,99),
+                    (458,81,446,72,413,73)),[255,253,255],.97)
+  streak(silver,path((438,122),(457,117,477,92,476,76)),[126,82,103],.65,.95)
+  streak(silver,path((398,187),(410,156,445,149,466,127),
+                    (449,149,415,158,398,187)),[251,232,217],.85)
+  streak(silver,path((405,241),(425,246,444,241,454,238)),[217,188,207],.54,.9)
+  streak(silver,path((384,189),(381,225,401,246,433,243),
+                    (410,244,385,231,384,189)),[247,222,226],.78)
+
   # The strand separating from the inside of the bend tapers to a point.
   split=path((474,92),(445,140,350,115,339,180),
              (352,134,456,144,474,92))
-  paint(silver,split,[128,94,145],.66,1.)
-  paint(silver,split,[250,231,237])
-  paint(silver,path((346,163),(377,125,438,143,470,101)),[255,255,255],.7,.75)
+  paint(silver,split,[64,35,67],.82,1.15)
+  split_light=s((x-334)/50)*s((482-x)/64)
+  paint(silver,split,np.float32([174,133,143])+split_light[...,None]*np.float32([64,79,73]))
+  streak(silver,path((345,165),(368,126,442,142,470,101)),[255,247,249],.82,1.)
   # The root in front of the satin meets the live fringe below the
   # two crossing tips. Keep the upper edge behind the short bang.
   self.edge=lower[lower[:,0]<=248][::-1]
@@ -96,10 +139,11 @@ class RightLock:
   arc=path((350,106),(391,78,442,19,489,24),
            (517,26,536,39,525,64),(530,42,504,32,486,32),
            (447,30,397,79,350,106))
-  paint(fly,arc,[84,61,104],.58,1.)
-  paint(fly,arc,[237,209,222])
-  paint(fly,arc,[216,164,156],s((x-434)/97)*.68)
-  paint(fly,path((428,48),(464,20,502,17,524,42)),[255,242,245],.65,.75)
+  paint(fly,arc,[53,32,61],.8,1.15)
+  tip=s((x-474)/58)
+  paint(fly,arc,np.float32([213,189,195])-tip[...,None]*np.float32([72,91,99]))
+  streak(fly,path((432,50),(460,23,504,15,524,42)),[255,244,251],.9,1.35)
+  streak(fly,path((502,34),(524,37,532,53,525,64)),[236,223,249],.86,1.)
   self.fly=blur(fly,.58)
   self.free=s((x-225)/143)
   self.turn=s((x-299)/138)

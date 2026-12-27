@@ -1,4 +1,5 @@
 from portrait import *
+from headband import Headband
 from concurrent.futures import ThreadPoolExecutor
 from collections import deque
 import clean23, portrait20, cheeks19, whole17, time, blink18 as soft, animate as st
@@ -6,11 +7,14 @@ show_near='--hide-near-hand' not in sys.argv[4:]
 cv.setNumThreads(4)
 
 def take(n):
- global retouch,left,right,hand,jaw,detail
+ global retouch,left,right,hand,jaw,detail,band
  raw=sp.check_output([ff,'-v','error','-ss',str(n/60),'-i',src,'-vf','crop=1440:2160:738:0,scale=in_color_matrix=bt709:flags=bicubic+accurate_rnd+full_chroma_int','-an','-frames:v','1','-pix_fmt','bgr24','-f','rawvideo','-'])
  if n==0:retouch=clean23.Satin()
  source=np.frombuffer(raw,np.uint8).reshape(2160,W,3)
  frame=source.copy()
+ if n==0:band=Headband(source)
+ band.apply(frame,n)
+ cv.imwrite('headband_%d.png'%n,frame[620:960,308:714])
  if soft.params(n):
   patch=frame[880:1200,1040-X:1620-X]
   patch[:]=soft.adjust(patch,n)

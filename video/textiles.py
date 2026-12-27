@@ -162,8 +162,8 @@ def far_lining(layer,cloth):
  t.stroke(path((512,439),(549,429,572,434,594,416)),(50,34,45),2.1)
 
 
-def shoulder_knot(layer):
- t=Fabric(layer,(272,260),layer[:,:,3])
+def shoulder_knot(layer,origin):
+ t=Fabric(layer,origin,layer[:,:,3])
  t.facet(path((385,360),(381,336,405,335,411,308),
               (408,337,392,341,391,358),(392,371)),(19,13,20))
  t.facet(path((398,370),(422,345,420,339,416,319),

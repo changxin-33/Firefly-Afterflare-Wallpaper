@@ -4,6 +4,7 @@ from cheeks19 import smoothstep as s,mix
 from study20 import aligned,seq,plate,pair,montage
 from whole17 import matrix
 from animate import wisp_shift
+from folded import LeftShoulder
 def curve(t,x,y):
  x=np.float64(x);y=np.float64(y);t=np.clip(t,x[0],x[-1])
  i=np.clip(np.searchsorted(x,t,side='right')-1,0,len(x)-2)
@@ -110,9 +111,11 @@ edge=np.load('edge20.npz')['edge']
 # Relative shoulder travel, retaining the slight delay from the head.
 r=np.array([425.,655.])
 chest=smooth(np.array([matrix(i)@np.r_[r-[270,180],1]+[270,180]-motion[i]@np.r_[r,1] for i in range(660)]),1.75)
-def neckpose(x,y,n):
+def neck_weight(y):
  # The choker rests near the jaw. The lower strap follows the shoulders.
- w=.74*s(y,542,698)
+ return .74*s(y,542,698)
+def neckpose(x,y,n):
+ w=neck_weight(y)
  return np.float32(x-w*chest[n,0]),np.float32(y-w*chest[n,1])
 jaw_side=marks[np.argmax(marks[:,1]):][::-1]
 
@@ -174,9 +177,51 @@ class Neck:
   skin=s(x,255,289)*s(x,506,479)*s(y,536,576)*s(y,675,651)
   warm=cv.merge((b-.33*excess,g,r+.67*excess))
   pix=mix(pix,warm,skin)
-  self.ref[self.roi]=pix
+  self.ref[self.roi]=self.define_edges(pix,x,y)
   self.side=np.s_[383:610,535:665]
   self.sy,self.sx=np.mgrid[self.side].astype('f')
+
+ @staticmethod
+ def define_edges(pix,x,y):
+  # Work on the neutral neck plate. Keep the pressure changes of the
+  # original ink while bringing out the fine edges at wallpaper scale.
+  ink=np.zeros_like(x)
+  def stroke(d,weight,width=1.2):
+   np.maximum(ink,np.exp(-(d/width)**2)*weight,out=ink)
+
+  # Under the chin, two arcs enclose the narrow band. Only accent
+  # their exposed spans so the moving jaw and hair retain their edges.
+  top=curve(x,[328,340,352,364,382,403,421,437],
+              [540,550,558,563,567.6,569.6,569.7,567.7])
+  hem=curve(x,[316,328,340,352,364,376,388,403,424,442,454,466,474],
+              [564,571,583,591,597,600.6,601.8,601,597.4,592.7,589,582.6,576])
+  stroke(y-top,s(x,348,368)*s(x,434,420)*.46)
+  stroke(y-hem,s(x,332,354)*s(x,468,450)*.48,1.35)
+  # The lower ribbon turns up at the right. Trace its inner border
+  # separately from the outside edge to preserve the pale piping.
+  inner=curve(x,[328,340,352,364,376,390,400,413,430,445,454],
+                [579,591,599,607,614,618.8,621.8,624.8,628,630.5,632])
+  fold=curve(y,[579,590,600,610,620,632,642],[473,470,467,463.6,459.6,454.4,449])
+  outer=curve(y,[576,586,600,611,620,630,638,644,648],[487,484.3,480,475.8,471.6,467,462.8,458,451])
+  stroke(y-inner,s(x,337,363)*s(x,456,453)*.66,1.27)
+  stroke(x-fold,s(y,585,598)*s(y,638,631)*.66,1.25)
+  stroke(x-outer,s(y,574,586)*s(y,648,642)*.65,1.32)
+  turn=curve(x,[373,387,400,418,434,443,451,458,463],
+               [647,649,650.4,650.6,650.1,649.7,648.1,644,636.4])
+  stroke(y-turn,s(x,368,392)*s(x,462,455)*.53,1.28)
+  # Taper the left contour into the lit area above the thumb.
+  side=curve(y,[566,580,595,605,615,625,635,644,650],
+               [308,313,319,323,328.4,336,345.1,355.4,366])
+  stroke(x-side,s(y,566,586)*s(y,651,635)*.44,1.24)
+  # Deepen the rose shadow just within the rim, with a thin cool
+  # glint on the opposite face of the satin.
+  cast=s(x,324,366)*s(x,438,406)*s(y-top,0,-5)*s(y-top,-23,-10)
+  pix=shadow(pix,[130,65,173],cast*.21)
+  inside=s(x,330,375)*s(x-fold,0,-5)*s(y-hem,0,7)*s(y-inner,0,-6)
+  pix=shadow(pix,[146,86,181],inside*(.08+.15*s(x,397,457)))
+  glint=np.exp(-((x-outer+2.8)/1.55)**2)*s(y,580,594)*s(y,644,627)
+  pix=shadow(pix,[252,229,244],glint*.56)
+  return shadow(pix,[87,39,88],ink)
 
  def clear_side(self,f,n):
   # Reprojection of the jaw can expose a blue rim in the shadow.
@@ -271,6 +316,35 @@ class ShoulderLight:
   clean=s(self.sx,541,556)*s(self.sx,600,581)*s(y,512,548)*s(y,633,615)
   clean*=s(q[:,:,1].astype('f'),200,227)*s(x-jaw,6,13)
   q[:]=mix(q,np.maximum(q,surface),clean)
+  # A soft plane below the jaw narrows towards the hollow of the neck.
+  # Lose the line in reflected light before the clavicle begins.
+  u,v=neckpose(x,y,n)
+  d=u-curve(v,[500,534,565,588,610],[600,584,573,569,569.4])
+  soft=s(v,501,551)*s(v,614,580)*s(x-jaw,6,21)
+  plane=np.exp(-((d+4)/(6+5*s(v,513,584)))**2)*soft
+  taper=s(v,515,559)*s(v,608,580)
+  edge=np.exp(-(d/(.68+.44*taper))**2)*taper
+  q[:]=shadow(q,[151,93,182],.17*plane+.28*edge)
+  # Aim from the jugular notch at the raised shoulder, just inside
+  # the turned collar. Both anchors move independently during breathing.
+  notch=np.float32([556,623])+neck_weight(623)*chest[n]
+  x0,y0=project(n,*notch)
+  dx,dy=LeftShoulder.travel
+  vx,vy=792-dx*z-x0,493-dy*z-y0
+  length=np.hypot(vx,vy)
+  vx,vy=vx/length,vy/length
+  px,py=self.sx-x0,self.sy-y0
+  along=px*vx+py*vy
+  d=py*vx-px*vy
+  # Ease out of the notch and bow the middle slightly below the
+  # shoulder axis. Keep the full stroke weight and outer fade.
+  d-=curve(along,[0,22,48,78,109],[0,-1.8,.7,1.7,-1])
+  span=s(along,5,34)*s(along,109,40)
+  depth=s(along,6,38)*s(along,91,45)
+  shade=s(d,2,-1)*s(d,-5-19*depth,-1)*span
+  ink=np.exp(-(d/(.65+.53*span))**2)*span
+  q[:]=shadow(q,[151,94,177],.10*shade+.16*ink)
+  q[:]=shadow(q,[255,254,255],.22*span*np.exp(-((d-3.3)/2.7)**2))
 
 class Portrait:
  def __init__(self,ref,show_near=True):
